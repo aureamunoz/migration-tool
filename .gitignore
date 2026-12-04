@@ -6,6 +6,8 @@ jdt/
 applications/**/*.json
 applications/**/*.html
 applications/**/*.csv
+# Reports (JSON, Markdown, YAML) of the analyze skill scenarios (mcp/scripts/run-scenarios.sh)
+/applications/reports/
 
 /applications/demo-spring-boot-todo-app/
 /my-rewrite.yml

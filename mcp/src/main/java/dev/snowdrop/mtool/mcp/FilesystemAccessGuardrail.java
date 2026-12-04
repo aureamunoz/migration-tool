@@ -16,7 +16,8 @@ public class FilesystemAccessGuardrail implements ToolInputGuardrail {
 
     private static final Logger LOG = Logger.getLogger(FilesystemAccessGuardrail.class);
 
-    private static final List<String> PATH_ARG_NAMES = List.of("project_path", "target", "source");
+    // output_path: the analyze tool writes the reports (JSON, Markdown, YAML) to this file and next to it
+    private static final List<String> PATH_ARG_NAMES = List.of("project_path", "output_path", "target", "source");
 
     @ConfigProperty(name = "quarkit.allowed-dirs", defaultValue = ".")
     List<String> allowedDirs;

@@ -79,15 +79,18 @@ public class AnalyzeMcpToolsIT {
 
     private <A extends McpAssert<A>> A analyze(A assertion, Path tempDir) {
         return assertion.toolsCall("quarkit_analyze", Map.of("project_path", tempDir.toString(),
-                "query", "java class all;properties all"), AnalyzeMcpToolsIT::assertAnalyzeResponse);
+                "query", "java class all;properties all", "return_json", true), AnalyzeMcpToolsIT::assertAnalyzeResponse);
     }
 
     private static void assertAnalyzeResponse(ToolResponse r) {
         Assertions.assertFalse(r.isError());
-        String text = r.firstContent().asText().text();
-        Assertions.assertTrue(text.startsWith("Total: 2 match(es) across 2 query(ies)"), text);
-        Assertions.assertTrue(text.contains("src/main/java/demo/Hello.java"), text);
-        Assertions.assertTrue(text.contains("src/main/resources/application.properties"), text);
+        // With return_json=true: only the JSON report, as text
+        Assertions.assertEquals(1, r.content().size());
+        String json = r.firstContent().asText().text();
+        Assertions.assertTrue(json.contains("\"status\":\"FOUND\""), json);
+        Assertions.assertTrue(json.contains("\"totalMatches\":2"), json);
+        Assertions.assertTrue(json.contains("src/main/java/demo/Hello.java"), json);
+        Assertions.assertTrue(json.contains("src/main/resources/application.properties"), json);
     }
 
     private static int freePort() throws IOException {

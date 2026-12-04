@@ -52,6 +52,11 @@
             <scope>test</scope>
         </dependency>
         <!-- Quarkus MCP transport: quarkus-mcp-server-stdio or quarkus-mcp-server-http are declared within the profiles -->
+        <!-- Qute: template of the Markdown analyze report (templates/MarkdownReport/report.md) -->
+        <dependency>
+            <groupId>io.quarkus</groupId>
+            <artifactId>quarkus-qute</artifactId>
+        </dependency>
 
         <!-- Test -->
         <dependency>
