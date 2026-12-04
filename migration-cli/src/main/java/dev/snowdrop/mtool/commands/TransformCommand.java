@@ -1,6 +1,7 @@
 package dev.snowdrop.mtool.commands;
 
-import com.fasterxml.jackson.databind.ObjectMapper;
+import tools.jackson.databind.ObjectMapper;
+import tools.jackson.databind.json.JsonMapper;
 import dev.snowdrop.mtool.model.analyze.MigrationTask;
 import dev.snowdrop.mtool.transform.TransformationService;
 import dev.snowdrop.mtool.model.transform.MigrationTasksExport;
@@ -16,6 +17,7 @@ import org.aesh.command.option.Argument;
 import org.aesh.command.option.Option;
 import org.eclipse.microprofile.config.inject.ConfigProperty;
 import org.jboss.logging.Logger;
+import tools.jackson.core.JacksonException;
 
 import java.io.IOException;
 import java.nio.file.*;
@@ -81,7 +83,7 @@ public class TransformCommand implements Command<CommandInvocation> {
             Path jsonFile = latestJsonFile.get();
             logger.infof("Loading migration tasks from: %s", jsonFile.getFileName());
 
-            ObjectMapper objectMapper = new ObjectMapper();
+            ObjectMapper objectMapper = new JsonMapper();
             MigrationTasksExport export = objectMapper.readValue(jsonFile.toFile(), MigrationTasksExport.class);
 
             LinkedHashMap<String, MigrationTask> sortedMigrationTasks = export.migrationTasks().entrySet().stream()
@@ -91,7 +93,7 @@ public class TransformCommand implements Command<CommandInvocation> {
 
             return sortedMigrationTasks;
 
-        } catch (IOException e) {
+        } catch (JacksonException e) {
             logger.errorf("❌ Failed to load migration tasks: %s", e.getMessage());
             if (verbose) {
                 e.printStackTrace();

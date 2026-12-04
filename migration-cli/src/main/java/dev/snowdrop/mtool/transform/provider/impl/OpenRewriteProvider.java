@@ -1,9 +1,8 @@
 package dev.snowdrop.mtool.transform.provider.impl;
 
-import com.fasterxml.jackson.core.JsonProcessingException;
-import com.fasterxml.jackson.databind.ObjectMapper;
-import com.fasterxml.jackson.dataformat.yaml.YAMLFactory;
-import com.fasterxml.jackson.dataformat.yaml.YAMLGenerator;
+import tools.jackson.databind.ObjectMapper;
+import tools.jackson.dataformat.yaml.YAMLMapper;
+import tools.jackson.dataformat.yaml.YAMLWriteFeature;
 import dev.snowdrop.mtool.model.analyze.MigrationTask;
 import dev.snowdrop.mtool.model.analyze.Rule;
 import dev.snowdrop.mtool.model.openrewrite.CompositeRecipe;
@@ -140,15 +139,14 @@ public class OpenRewriteProvider implements MigrationProvider {
         }
     }
 
-    private String populateYAMLRecipes(ExecutionContext ctx, String name, String description, List<Object> recipes)
-            throws JsonProcessingException {
+    private String populateYAMLRecipes(ExecutionContext ctx, String name, String description, List<Object> recipes) {
         if (recipes.isEmpty()) {
             throw new IllegalStateException("No recipes defined in OpenRewrite instruction");
         }
 
         CompositeRecipe compositeRecipe = new CompositeRecipe(ctx.compositeRecipeName(), name, description, recipes);
 
-        ObjectMapper mapper = new ObjectMapper(new YAMLFactory().disable(YAMLGenerator.Feature.WRITE_DOC_START_MARKER));
+        ObjectMapper mapper = YAMLMapper.builder().disable(YAMLWriteFeature.WRITE_DOC_START_MARKER).build();
 
         return mapper.writeValueAsString(compositeRecipe);
     }

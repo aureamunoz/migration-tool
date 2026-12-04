@@ -14,13 +14,14 @@ import java.util.Locale;
 import java.util.Map;
 import java.util.Optional;
 
-import com.fasterxml.jackson.core.type.TypeReference;
-import com.fasterxml.jackson.databind.ObjectMapper;
+import tools.jackson.core.type.TypeReference;
+import tools.jackson.databind.ObjectMapper;
 import io.quarkus.runtime.Startup;
 import jakarta.enterprise.context.ApplicationScoped;
 import jakarta.inject.Inject;
 import org.eclipse.microprofile.config.inject.ConfigProperty;
 import org.jboss.logging.Logger;
+import tools.jackson.core.JacksonException;
 
 /**
  * Loads the Spring to Quarkus reference maps (annotation, config, dependency) once at startup.
@@ -155,7 +156,7 @@ public class ReferenceRepository {
                 return Optional.empty();
             }
             return Optional.of(objectMapper.readValue(is, ITEMS));
-        } catch (IOException e) {
+        } catch (IOException | JacksonException e) {
             LOG.errorf(e, "Failed to parse classpath resource: references/%s", fileName);
             return Optional.empty();
         }

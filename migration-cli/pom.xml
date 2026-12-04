@@ -18,8 +18,7 @@
         <os-maven-plugin.version>1.7.1</os-maven-plugin.version>
         <distribution.directory>${project.build.directory}/distributions</distribution.directory>
         <executable-suffix />
-
-        <quarkus.package.type>uber-jar</quarkus.package.type>
+        <quarkus.package.jar.type>uber-jar</quarkus.package.jar.type>
     </properties>
 
     <dependencies>
@@ -62,7 +61,7 @@
 
         <!-- CSV parsing -->
         <dependency>
-            <groupId>com.fasterxml.jackson.dataformat</groupId>
+            <groupId>tools.jackson.dataformat</groupId>
             <artifactId>jackson-dataformat-csv</artifactId>
         </dependency>
 

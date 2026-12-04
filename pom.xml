@@ -27,9 +27,10 @@
         <lombok.version>1.18.48</lombok.version>
         <openrewrite-recipe-bom.version>3.36.0</openrewrite-recipe-bom.version>
         <opencsv.version>5.12.0</opencsv.version>
-        <quarkus-mcp-server.version>2.0.2</quarkus-mcp-server.version>
-        <quarkus.platform.version>3.40.1.1</quarkus.platform.version>
+        <quarkus-mcp-server.version>3.0.0.Alpha1</quarkus-mcp-server.version>
+        <quarkus.platform.version>4.0.1</quarkus.platform.version>
         <rewrite-client.version>0.3.4</rewrite-client.version>
+        <aesh-terminal-tty.version>3.19</aesh-terminal-tty.version>
         <spring-boot.version>4.1.2</spring-boot.version>
 
         <maven-compiler-plugin.version>3.16.0</maven-compiler-plugin.version>
@@ -87,6 +88,12 @@
 
     <dependencyManagement>
         <dependencies>
+            <!-- The rewrite-client service jar brings terminal-tty 3.3, but quarkus-aesh needs the same version as aesh -->
+            <dependency>
+                <groupId>org.aesh</groupId>
+                <artifactId>terminal-tty</artifactId>
+                <version>${aesh-terminal-tty.version}</version>
+            </dependency>
             <dependency>
                 <groupId>${quarkus.platform.group-id}</groupId>
                 <artifactId>${quarkus.platform.artifact-id}</artifactId>
@@ -95,10 +102,14 @@
                 <scope>import</scope>
             </dependency>
 
+            <!-- The platform 4.0.1 MCP BOM ships quarkus-mcp-server 2.1.0, which is built for Quarkus 3.x.
+                 3.0.0.Alpha1 is the first version for Quarkus 4.
+                 Go back to io.quarkus.platform:quarkus-mcp-server-bom:${quarkus.platform.version}
+                 once a 4.0.x platform release includes it (see quarkusio/quarkus-platform#2359). -->
             <dependency>
-                <groupId>io.quarkus.platform</groupId>
+                <groupId>io.quarkiverse.mcp</groupId>
                 <artifactId>quarkus-mcp-server-bom</artifactId>
-                <version>${quarkus.platform.version}</version>
+                <version>${quarkus-mcp-server.version}</version>
                 <type>pom</type>
                 <scope>import</scope>
             </dependency>

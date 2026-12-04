@@ -1,10 +1,11 @@
 package dev.snowdrop.mtool.parser.rule;
 
-import com.fasterxml.jackson.databind.DeserializationFeature;
-import com.fasterxml.jackson.databind.ObjectMapper;
-import com.fasterxml.jackson.dataformat.yaml.YAMLFactory;
+import tools.jackson.databind.DeserializationFeature;
+import tools.jackson.databind.ObjectMapper;
+import tools.jackson.dataformat.yaml.YAMLMapper;
 import dev.snowdrop.mtool.model.analyze.Rule;
 import org.jboss.logging.Logger;
+import tools.jackson.core.JacksonException;
 
 import java.io.IOException;
 import java.nio.file.DirectoryStream;
@@ -17,9 +18,11 @@ import java.util.List;
 public class YamlRuleParser {
     private static final Logger logger = Logger.getLogger(YamlRuleParser.class);
 
-    private static final ObjectMapper yamlMapper = new ObjectMapper(new YAMLFactory())
-            .configure(DeserializationFeature.FAIL_ON_UNKNOWN_PROPERTIES, false)
-            .configure(DeserializationFeature.ACCEPT_EMPTY_STRING_AS_NULL_OBJECT, true);
+    private static final ObjectMapper yamlMapper = YAMLMapper.builder()
+            .configure(DeserializationFeature.ACCEPT_EMPTY_STRING_AS_NULL_OBJECT, true)
+            // Jackson 3 enables it by default; rules may omit primitive fields such as order
+            .configure(DeserializationFeature.FAIL_ON_NULL_FOR_PRIMITIVES, false)
+            .build();
 
     public YamlRuleParser() {
     }
@@ -29,7 +32,7 @@ public class YamlRuleParser {
         try {
             return yamlMapper.readValue(Files.newInputStream(filePath),
                     yamlMapper.getTypeFactory().constructCollectionType(List.class, Rule.class));
-        } catch (IOException e) {
+        } catch (JacksonException e) {
             logger.error("Failed to parse YAML rules list from file: {}", filePath, e);
             throw e;
         }

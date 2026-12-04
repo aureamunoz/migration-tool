@@ -1,8 +1,7 @@
 package dev.snowdrop.mtool.commands;
 
-import com.fasterxml.jackson.databind.DeserializationFeature;
-import com.fasterxml.jackson.databind.ObjectMapper;
-import com.fasterxml.jackson.dataformat.yaml.YAMLFactory;
+import tools.jackson.databind.ObjectMapper;
+import tools.jackson.dataformat.yaml.YAMLMapper;
 import dev.snowdrop.mtool.analyze.reporting.ResultsService;
 import dev.snowdrop.mtool.model.analyze.Config;
 import dev.snowdrop.mtool.model.analyze.Plan;
@@ -20,8 +19,8 @@ import org.aesh.command.invocation.CommandInvocation;
 import org.aesh.command.option.Arguments;
 import org.aesh.command.option.Option;
 import org.jboss.logging.Logger;
+import tools.jackson.core.JacksonException;
 
-import java.io.IOException;
 import java.nio.file.Files;
 import java.nio.file.Path;
 import java.nio.file.Paths;
@@ -35,8 +34,7 @@ import static dev.snowdrop.mtool.scanner.utils.FileUtils.resolvePath;
 public class ScannerCommand implements Command<CommandInvocation> {
     private static final Logger logger = Logger.getLogger(ScannerCommand.class);
 
-    private static final ObjectMapper yamlMapper = new ObjectMapper(new YAMLFactory())
-            .configure(DeserializationFeature.FAIL_ON_UNKNOWN_PROPERTIES, false);
+    private static final ObjectMapper yamlMapper = new YAMLMapper();
 
     @Arguments(description = "Path to the Java project to analyze, optionally followed by a query", required = true)
     public List<String> arguments;
@@ -87,8 +85,8 @@ public class ScannerCommand implements Command<CommandInvocation> {
 
         Plan plan;
         try {
-            plan = yamlMapper.readValue(Files.newInputStream(planPath), Plan.class);
-        } catch (IOException e) {
+            plan = yamlMapper.readValue(planPath.toFile(), Plan.class);
+        } catch (JacksonException e) {
             throw new RuntimeException("Failed to parse plan file: " + planFile, e);
         }
 

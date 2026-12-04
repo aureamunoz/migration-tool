@@ -1,7 +1,8 @@
 package dev.snowdrop.mtool.analyze.reporting;
 
 import com.fasterxml.jackson.annotation.JsonInclude;
-import com.fasterxml.jackson.databind.ObjectMapper;
+import tools.jackson.databind.ObjectMapper;
+import tools.jackson.databind.json.JsonMapper;
 import com.github.freva.asciitable.AsciiTable;
 import com.github.freva.asciitable.Column;
 import com.github.freva.asciitable.HorizontalAlign;
@@ -22,9 +23,9 @@ import io.quarkus.qute.Variant;
 import org.eclipse.microprofile.config.ConfigProvider;
 import org.jboss.logging.Logger;
 import org.jetbrains.annotations.NotNull;
+import tools.jackson.core.JacksonException;
 
 import java.io.File;
-import java.io.IOException;
 import java.io.InputStream;
 import java.io.InputStreamReader;
 import java.io.Reader;
@@ -185,7 +186,7 @@ public class ResultsService {
     private static @NotNull TemplateLocator getTemplateLocator(String suffix) {
         final String templateBasePath = "/templates/";
 
-        TemplateLocator templateLocator = new TemplateLocator() {
+        return new TemplateLocator() {
             @Override
             public Optional<TemplateLocation> locate(String id) {
                 String fullPath = templateBasePath + id + suffix;
@@ -215,7 +216,6 @@ public class ResultsService {
                 });
             }
         };
-        return templateLocator;
     }
 
     public List<String[]> generateDataTable(Map<String, MigrationTask> results, String source, String target) {
@@ -313,9 +313,10 @@ public class ResultsService {
             MigrationTasksExport exportData = new MigrationTasksExport("Migration Analysis Results", config.appPath(),
                     dateTimeformated, tasks);
 
-            ObjectMapper objectMapper = new ObjectMapper();
-            objectMapper.setSerializationInclusion(JsonInclude.Include.NON_NULL);
-            objectMapper.setSerializationInclusion(JsonInclude.Include.NON_EMPTY);
+            ObjectMapper objectMapper = JsonMapper.builder()
+                    .changeDefaultPropertyInclusion(
+                            incl -> JsonInclude.Value.construct(JsonInclude.Include.NON_EMPTY, JsonInclude.Include.NON_EMPTY))
+                    .build();
             File outputFile = new File(String.format("%s/analysing-%s-report_%s.json", config.appPath(),
                     config.scanner(), dateTimeformated));
 
@@ -327,7 +328,7 @@ public class ResultsService {
             objectMapper.writerWithDefaultPrettyPrinter().writeValue(outputFile, exportData);
             logger.infof("📄 Migration tasks exported to: %s", outputFile);
 
-        } catch (IOException e) {
+        } catch (JacksonException e) {
             logger.errorf("❌ Failed to export migration tasks to JSON: %s", e.getMessage());
             if (config.verbose()) {
                 logger.error("Export error details:", e);
@@ -344,9 +345,10 @@ public class ResultsService {
             ScanResultsExport exportData = new ScanResultsExport("Scan Results", config.appPath(),
                     dateTimeformated, results);
 
-            ObjectMapper objectMapper = new ObjectMapper();
-            objectMapper.setSerializationInclusion(JsonInclude.Include.NON_NULL);
-            objectMapper.setSerializationInclusion(JsonInclude.Include.NON_EMPTY);
+            ObjectMapper objectMapper = JsonMapper.builder()
+                    .changeDefaultPropertyInclusion(
+                            incl -> JsonInclude.Value.construct(JsonInclude.Include.NON_EMPTY, JsonInclude.Include.NON_EMPTY))
+                    .build();
             File outputFile = new File(String.format("%s/scanning-%s-report_%s.json", config.appPath(),
                     config.scanner(), dateTimeformated));
 
@@ -357,7 +359,7 @@ public class ResultsService {
             objectMapper.writerWithDefaultPrettyPrinter().writeValue(outputFile, exportData);
             logger.infof("📄 Scan results exported to: %s", outputFile);
 
-        } catch (IOException e) {
+        } catch (JacksonException e) {
             logger.errorf("❌ Failed to export scan results to JSON: %s", e.getMessage());
             if (config.verbose()) {
                 logger.error("Export error details:", e);
