@@ -7,6 +7,7 @@ import dev.snowdrop.mtool.model.parser.Query;
 import dev.snowdrop.mtool.scanner.QueryScanner;
 import org.apache.maven.model.Dependency;
 import org.apache.maven.model.InputLocation;
+import org.apache.maven.model.InputSource;
 import org.apache.maven.model.Model;
 import org.apache.maven.model.Parent;
 import org.apache.maven.model.building.DefaultModelBuilderFactory;
@@ -14,26 +15,48 @@ import org.apache.maven.model.building.DefaultModelBuildingRequest;
 import org.apache.maven.model.building.ModelBuilder;
 import org.apache.maven.model.building.ModelBuildingRequest;
 import org.apache.maven.model.building.ModelBuildingResult;
+import org.apache.maven.model.io.xpp3.MavenXpp3ReaderEx;
 import org.jboss.logging.Logger;
 
 import java.io.File;
+import java.io.InputStream;
+import java.nio.file.Files;
 import java.nio.file.Path;
 import java.nio.file.Paths;
 import java.util.ArrayList;
 import java.util.List;
 import java.util.Map;
+import java.util.Objects;
 import java.util.Optional;
 import java.util.Properties;
 import java.util.Set;
 
 /**
- * Scanner implementation for Maven POM dependency queries. Handles queries like pom.dependency.
+ * Scanner implementation for Maven POM queries. Handles queries like pom.dependency, pom.framework and
+ * pom.framework.version.
  */
 public class MavenQueryScanner implements QueryScanner {
     private static final Logger logger = Logger.getLogger(MavenQueryScanner.class);
+
+    static final String FRAMEWORK = "framework";
+    static final String FRAMEWORK_VERSION = "framework.version";
+    static final String UNKNOWN_VERSION = "unknown";
+
     private ModelBuilder modelBuilder = null;
+    private final Path localRepository;
+    private final boolean offline;
 
     public MavenQueryScanner() {
+        this(RepositoryModelResolver.defaultLocalRepository(), false);
+    }
+
+    /**
+     * @param localRepository the local Maven repository used to resolve the parents and BOMs
+     * @param offline true to only use the local repository (e.g. for the tests)
+     */
+    public MavenQueryScanner(Path localRepository, boolean offline) {
+        this.localRepository = localRepository;
+        this.offline = offline;
     }
 
     @Deprecated
@@ -78,16 +101,21 @@ public class MavenQueryScanner implements QueryScanner {
         String symbol = query.symbol();
         String fileType = query.fileType();
         return (fileType.contains("pom") && symbol.contains("dependency")
-                || fileType.equals("pom") && symbol.equals("dependencies"));
+                || fileType.equals("pom") && symbol.equals("dependencies")
+                || fileType.equals("pom") && (symbol.equals(FRAMEWORK) || symbol.equals(FRAMEWORK_VERSION)));
     }
 
     private List<Result> executeSingleQuery(Config config, Query query) {
         List<Result> results = new ArrayList<>();
 
-        logger.infof("Executing Maven dependency query: %s", query);
+        logger.infof("Executing Maven query: %s", query);
 
         // Find the pom.xml path
         Path pomPath = Paths.get(config.appPath(), "pom.xml");
+
+        if (query.symbol().equals(FRAMEWORK) || query.symbol().equals(FRAMEWORK_VERSION)) {
+            return frameworkResults(config, query, pomPath);
+        }
 
         // No GAVs defined, so let find all the dependencies
         if (query.keyValues().isEmpty()) {
@@ -121,6 +149,98 @@ public class MavenQueryScanner implements QueryScanner {
         }
 
         return results;
+    }
+
+    /**
+     * Results of the queries pom.framework (the frameworks used and their declaration) and pom.framework.version (the
+     * frameworks used with their version). The key 'name' filters the framework, e.g. pom.framework is 'spring-boot'.
+     * <p>
+     * pom.framework: "spring-boot | pom.xml:13 | parent org.springframework.boot:spring-boot-starter-parent:3.5.3"
+     * <br>
+     * pom.framework.version: "spring-boot:3.5.3 | pom.xml:13 | parent
+     * org.springframework.boot:spring-boot-starter-parent:3.5.3"
+     */
+    private List<Result> frameworkResults(Config config, Query query, Path pomPath) {
+        Optional<Model> rawModel = readRawModel(pomPath);
+        if (rawModel.isEmpty()) {
+            return List.of();
+        }
+        FrameworkDetector detector = new FrameworkDetector(rawModel.get(), buildEffectiveModel(pomPath).orElse(null));
+
+        String name = query.keyValues().get("name");
+        List<FrameworkDetector.Framework> frameworks;
+        if (name == null || name.isBlank()) {
+            frameworks = detector.detect();
+        } else {
+            frameworks = detector.detect(name.trim().toLowerCase()).map(List::of).orElse(List.of());
+            if (!FrameworkDetector.FRAMEWORKS.contains(name.trim().toLowerCase())) {
+                logger.warnf("Unknown framework '%s': use one of %s", name, FrameworkDetector.FRAMEWORKS);
+            }
+        }
+
+        boolean withVersion = query.symbol().equals(FRAMEWORK_VERSION);
+        List<Result> results = new ArrayList<>();
+        for (FrameworkDetector.Framework f : frameworks) {
+            String framework = withVersion ? f.name() + ":" + Objects.requireNonNullElse(f.version(), UNKNOWN_VERSION)
+                    : f.name();
+            String result = String.format("%s | %s | %s", framework, location(config, pomPath, f.location()),
+                    f.declaration());
+            results.add(new Result(query.fileType() + "-" + query.symbol(), getScannerType(), result));
+        }
+        return results;
+    }
+
+    /**
+     * The location as {@code <file relative to the application>:<line>}.
+     */
+    private static String location(Config config, Path pomPath, InputLocation location) {
+        Path file = pomPath;
+        if (location != null && location.getSource() != null && location.getSource().getLocation() != null) {
+            file = Paths.get(location.getSource().getLocation());
+        }
+        String relative = Paths.get(config.appPath()).toAbsolutePath().normalize()
+                .relativize(file.toAbsolutePath().normalize()).toString();
+        return location == null ? relative : relative + ":" + location.getLineNumber();
+    }
+
+    /**
+     * The model of the pom.xml as written (properties not resolved), with the locations (file, line) of its elements.
+     */
+    private Optional<Model> readRawModel(Path pomPath) {
+        if (!Files.isRegularFile(pomPath)) {
+            logger.warnf("No pom.xml found: %s", pomPath);
+            return Optional.empty();
+        }
+        InputSource source = new InputSource();
+        source.setLocation(pomPath.toAbsolutePath().normalize().toString());
+        try (InputStream in = Files.newInputStream(pomPath)) {
+            return Optional.of(new MavenXpp3ReaderEx().read(in, false, source));
+        } catch (Exception e) {
+            logger.warnf("Could not read the pom.xml %s: %s", pomPath, e.getMessage());
+            return Optional.empty();
+        }
+    }
+
+    /**
+     * The effective model of the pom.xml (parent, imported BOMs and properties resolved), empty when it cannot be
+     * built, e.g. offline and the parent or a BOM is not in the local repository.
+     */
+    private Optional<Model> buildEffectiveModel(Path pomPath) {
+        modelBuilder = new DefaultModelBuilderFactory().newInstance();
+        DefaultModelBuildingRequest req = new DefaultModelBuildingRequest();
+        req.setProcessPlugins(false);
+        req.setPomFile(pomPath.toFile());
+        req.setValidationLevel(ModelBuildingRequest.VALIDATION_LEVEL_MINIMAL);
+        req.setSystemProperties(System.getProperties());
+        req.setLocationTracking(true);
+        req.setModelResolver(new RepositoryModelResolver(localRepository, offline));
+        try {
+            return Optional.ofNullable(modelBuilder.build(req).getEffectiveModel());
+        } catch (Exception e) {
+            logger.warnf("Could not build the effective model of %s, the versions are read from the pom.xml: %s", pomPath,
+                    e.getMessage());
+            return Optional.empty();
+        }
     }
 
     private List<Dependency> findDependencies(String pomPath) {
@@ -289,7 +409,7 @@ public class MavenQueryScanner implements QueryScanner {
     }
 
     private ModelBuildingResult buildModel(String pomPath) {
-        RepositoryModelResolver repositoryModelResolver = new RepositoryModelResolver();
+        RepositoryModelResolver repositoryModelResolver = new RepositoryModelResolver(localRepository, offline);
         DefaultModelBuildingRequest req = new DefaultModelBuildingRequest();
         req.setProcessPlugins(false);
         req.setPomFile(new File(pomPath));

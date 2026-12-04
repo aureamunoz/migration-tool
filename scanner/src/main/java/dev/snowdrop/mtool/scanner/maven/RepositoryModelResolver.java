@@ -19,6 +19,8 @@ import org.eclipse.aether.resolution.ArtifactRequest;
 import org.eclipse.aether.resolution.ArtifactResult;
 import org.eclipse.aether.supplier.RepositorySystemSupplier;
 
+import java.nio.file.Path;
+import java.nio.file.Paths;
 import java.util.List;
 
 /**
@@ -32,8 +34,17 @@ public class RepositoryModelResolver implements ModelResolver {
     private final List<RemoteRepository> repositories;
 
     public RepositoryModelResolver() {
+        this(defaultLocalRepository(), false);
+    }
+
+    /**
+     * @param localRepository the local Maven repository (default: ~/.m2/repository)
+     * @param offline true to only use the local repository: Maven Central is not contacted (e.g. for the tests)
+     */
+    public RepositoryModelResolver(Path localRepository, boolean offline) {
         this.repoSystem = newRepositorySystem();
-        this.session = newRepositorySystemSession(repoSystem);
+        this.session = newRepositorySystemSession(repoSystem, localRepository);
+        this.session.setOffline(offline);
         this.repositories = List
                 .of(new RemoteRepository.Builder("central", "default", "https://repo.maven.apache.org/maven2").build());
     }
@@ -97,10 +108,16 @@ public class RepositoryModelResolver implements ModelResolver {
         return supplier.get();
     }
 
-    private DefaultRepositorySystemSession newRepositorySystemSession(RepositorySystem system) {
+    /**
+     * The local Maven repository: ~/.m2/repository
+     */
+    public static Path defaultLocalRepository() {
+        return Paths.get(System.getProperty("user.home"), ".m2", "repository");
+    }
+
+    private DefaultRepositorySystemSession newRepositorySystemSession(RepositorySystem system, Path localRepository) {
         DefaultRepositorySystemSession session = MavenRepositorySystemUtils.newSession();
-        String userHome = System.getProperty("user.home");
-        LocalRepository localRepo = new LocalRepository(userHome + "/.m2/repository");
+        LocalRepository localRepo = new LocalRepository(localRepository.toFile());
         session.setLocalRepositoryManager(system.newLocalRepositoryManager(session, localRepo));
         return session;
     }

@@ -9,6 +9,7 @@ package dev.snowdrop.mtool.parser.antlr;
 // java.annotation is '@java.lang.SuppressWarnings("deprecation")'
 // pom.dependency is (artifactId='quarkus-core', version='3.16.2') OR pom.dependency is (artifactId='quarkus-rest', version='3.16.2')
 // pom.dependency is (groupId='io.quarkus', artifactId='quarkus-rest', version='3.16.2') AND java.annotation is '@SpringBootApplication'
+// find pom.framework.version is 'spring-boot'
 
 searchQuery: operation;
 operation
@@ -28,7 +29,8 @@ assignmentOp: 'is' | '=' | 'all';
 valueOrPairs: value | LPAREN keyValuePair (COMMA keyValuePair)* RPAREN;
 
 fileType: 'JAVA' | 'java' | 'POM' | 'pom' | 'TEXT' | 'text' | 'PROPERTY' | 'property' | 'PROPERTIES' | 'properties' | 'YAML' | 'yaml' | 'JSON' | 'json';
-symbol: ID;
+// A symbol can have several parts separated by a dot, e.g. pom.framework.version: its text is then "framework.version"
+symbol: ID (DOT ID)*;
 keyValuePair: key EQUALS value;
 key: QUOTED_STRING | ID;
 value: QUOTED_STRING | ID;

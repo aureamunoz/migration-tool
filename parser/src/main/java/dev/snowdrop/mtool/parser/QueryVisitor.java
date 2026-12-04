@@ -100,6 +100,7 @@ public class QueryVisitor extends QueryBaseVisitor<Set<Query>> {
             case "class" -> "name";
             case "method" -> "name";
             case "field" -> "name";
+            case "framework", "framework.version" -> "name";
             default -> "value"; // Generic fallback
         };
     }

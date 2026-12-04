@@ -59,8 +59,10 @@ operation
     | clause                  #SimpleClause
     ;
 
-clause: fileType ('.' symbol)? ('is' | '=') (value | '(' keyValuePair (',' keyValuePair)* ')');
+clause: FIND? 'all'? fileType (DOT symbol)? (assignmentOp valueOrPairs)?;
 fileType: 'JAVA' | 'java' | 'POM' | 'pom' | 'TEXT' | 'text' | 'PROPERTY' | 'property' | 'YAML' | 'yaml' | 'JSON' | 'json';
+// A symbol can have several parts separated by a dot, e.g. pom.framework.version
+symbol: ID (DOT ID)*;
 ```
 
 Examples:
@@ -212,6 +214,25 @@ Using queries:
 java.annotation is 'org.springframework.boot.autoconfigure.SpringBootApplication'
 pom.dependency is (gavs='org.springframework.boot:spring-boot-starter-web')
 ```
+
+#### Framework used by a Maven project and its version
+
+The Maven scanner detects the frameworks `spring-boot`, `spring` and `quarkus` from what the `pom.xml` declares (parent,
+imported BOM, dependency or plugin), and reads their version from the effective model (parent, BOMs and properties
+resolved), otherwise from the `pom.xml`:
+
+| Query | Result |
+|-------|--------|
+| `find pom.framework` | the frameworks used, e.g. `spring-boot \| pom.xml:13 \| parent org.springframework.boot:spring-boot-starter-parent:3.5.3` |
+| `find pom.framework.version` | the frameworks used with their version, e.g. `spring-boot:3.5.3 \| pom.xml:13 \| ...` and `spring:6.2.8 \| pom.xml:13 \| via spring-boot (...)` |
+| `pom.framework is 'spring-boot'` | a match only if the project uses Spring Boot (rule condition) |
+| `find pom.framework.version is 'quarkus'` | the version of Quarkus only, e.g. `quarkus:3.18.4 \| pom.xml:21 \| BOM io.quarkus.platform:quarkus-bom:3.18.4` |
+
+```shell
+mtool scan ./applications/spring-boot-todo-app "find pom.framework.version"
+```
+
+The version is `unknown` when it cannot be found, e.g. offline when the parent or BOM is not in the local Maven repository.
 
 You can also combine queries in a YAML plan file:
 ```shell

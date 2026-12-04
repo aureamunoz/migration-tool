@@ -737,8 +737,20 @@ public class QueryParser extends Parser {
 
     @SuppressWarnings("CheckReturnValue")
     public static class SymbolContext extends ParserRuleContext {
-        public TerminalNode ID() {
-            return getToken(QueryParser.ID, 0);
+        public List<TerminalNode> ID() {
+            return getTokens(QueryParser.ID);
+        }
+
+        public TerminalNode ID(int i) {
+            return getToken(QueryParser.ID, i);
+        }
+
+        public List<TerminalNode> DOT() {
+            return getTokens(QueryParser.DOT);
+        }
+
+        public TerminalNode DOT(int i) {
+            return getToken(QueryParser.DOT, i);
         }
 
         public SymbolContext(ParserRuleContext parent, int invokingState) {
@@ -775,10 +787,29 @@ public class QueryParser extends Parser {
         SymbolContext _localctx = new SymbolContext(_ctx, getState());
         enterRule(_localctx, 12, RULE_symbol);
         try {
+            int _alt;
             enterOuterAlt(_localctx, 1);
             {
                 setState(70);
                 match(ID);
+                setState(75);
+                _errHandler.sync(this);
+                _alt = getInterpreter().adaptivePredict(_input, 8, _ctx);
+                while (_alt != 2 && _alt != org.antlr.v4.runtime.atn.ATN.INVALID_ALT_NUMBER) {
+                    if (_alt == 1) {
+                        {
+                            {
+                                setState(71);
+                                match(DOT);
+                                setState(72);
+                                match(ID);
+                            }
+                        }
+                    }
+                    setState(77);
+                    _errHandler.sync(this);
+                    _alt = getInterpreter().adaptivePredict(_input, 8, _ctx);
+                }
             }
         } catch (RecognitionException re) {
             _localctx.exception = re;
@@ -840,11 +871,11 @@ public class QueryParser extends Parser {
         try {
             enterOuterAlt(_localctx, 1);
             {
-                setState(72);
+                setState(78);
                 key();
-                setState(73);
+                setState(79);
                 match(EQUALS);
-                setState(74);
+                setState(80);
                 value();
             }
         } catch (RecognitionException re) {
@@ -904,7 +935,7 @@ public class QueryParser extends Parser {
         try {
             enterOuterAlt(_localctx, 1);
             {
-                setState(76);
+                setState(82);
                 _la = _input.LA(1);
                 if (!(_la == ID || _la == QUOTED_STRING)) {
                     _errHandler.recoverInline(this);
@@ -972,7 +1003,7 @@ public class QueryParser extends Parser {
         try {
             enterOuterAlt(_localctx, 1);
             {
-                setState(78);
+                setState(84);
                 _la = _input.LA(1);
                 if (!(_la == ID || _la == QUOTED_STRING)) {
                     _errHandler.recoverInline(this);
@@ -1011,7 +1042,7 @@ public class QueryParser extends Parser {
         return true;
     }
 
-    public static final String _serializedATN = "\u0004\u0001\u001bQ\u0002\u0000\u0007\u0000\u0002\u0001\u0007\u0001\u0002" +
+    public static final String _serializedATN = "\u0004\u0001\u001bW\u0002\u0000\u0007\u0000\u0002\u0001\u0007\u0001\u0002" +
             "\u0002\u0007\u0002\u0002\u0003\u0007\u0003\u0002\u0004\u0007\u0004\u0002" +
             "\u0005\u0007\u0005\u0002\u0006\u0007\u0006\u0002\u0007\u0007\u0007\u0002" +
             "\b\u0007\b\u0002\t\u0007\t\u0001\u0000\u0001\u0000\u0001\u0001\u0001\u0001" +
@@ -1022,22 +1053,23 @@ public class QueryParser extends Parser {
             "\u0002\u0003\u00023\b\u0002\u0001\u0003\u0001\u0003\u0001\u0004\u0001" +
             "\u0004\u0001\u0004\u0001\u0004\u0001\u0004\u0005\u0004<\b\u0004\n\u0004" +
             "\f\u0004?\t\u0004\u0001\u0004\u0001\u0004\u0003\u0004C\b\u0004\u0001\u0005" +
-            "\u0001\u0005\u0001\u0006\u0001\u0006\u0001\u0007\u0001\u0007\u0001\u0007" +
-            "\u0001\u0007\u0001\b\u0001\b\u0001\t\u0001\t\u0001\t\u0000\u0001\u0002" +
-            "\n\u0000\u0002\u0004\u0006\b\n\f\u000e\u0010\u0012\u0000\u0003\u0003\u0000" +
-            "\u0001\u0001\u0011\u0011\u0016\u0016\u0001\u0000\u0002\u000f\u0001\u0000" +
-            "\u0014\u0015N\u0000\u0014\u0001\u0000\u0000\u0000\u0002\u0016\u0001\u0000" +
-            "\u0000\u0000\u0004%\u0001\u0000\u0000\u0000\u00064\u0001\u0000\u0000\u0000" +
-            "\bB\u0001\u0000\u0000\u0000\nD\u0001\u0000\u0000\u0000\fF\u0001\u0000" +
-            "\u0000\u0000\u000eH\u0001\u0000\u0000\u0000\u0010L\u0001\u0000\u0000\u0000" +
-            "\u0012N\u0001\u0000\u0000\u0000\u0014\u0015\u0003\u0002\u0001\u0000\u0015" +
-            "\u0001\u0001\u0000\u0000\u0000\u0016\u0017\u0006\u0001\uffff\uffff\u0000" +
-            "\u0017\u0018\u0003\u0004\u0002\u0000\u0018!\u0001\u0000\u0000\u0000\u0019" +
-            "\u001a\n\u0003\u0000\u0000\u001a\u001b\u0005\u0012\u0000\u0000\u001b " +
-            "\u0003\u0002\u0001\u0004\u001c\u001d\n\u0002\u0000\u0000\u001d\u001e\u0005" +
-            "\u0013\u0000\u0000\u001e \u0003\u0002\u0001\u0003\u001f\u0019\u0001\u0000" +
-            "\u0000\u0000\u001f\u001c\u0001\u0000\u0000\u0000 #\u0001\u0000\u0000\u0000" +
-            "!\u001f\u0001\u0000\u0000\u0000!\"\u0001\u0000\u0000\u0000\"\u0003\u0001" +
+            "\u0001\u0005\u0001\u0006\u0001\u0006\u0001\u0006\u0005\u0006J\b\u0006" +
+            "\n\u0006\f\u0006M\t\u0006\u0001\u0007\u0001\u0007\u0001\u0007\u0001\u0007" +
+            "\u0001\b\u0001\b\u0001\t\u0001\t\u0001\t\u0000\u0001\u0002\n\u0000\u0002" +
+            "\u0004\u0006\b\n\f\u000e\u0010\u0012\u0000\u0003\u0003\u0000\u0001\u0001" +
+            "\u0011\u0011\u0016\u0016\u0001\u0000\u0002\u000f\u0001\u0000\u0014\u0015" +
+            "U\u0000\u0014\u0001\u0000\u0000\u0000\u0002\u0016\u0001\u0000\u0000\u0000" +
+            "\u0004%\u0001\u0000\u0000\u0000\u00064\u0001\u0000\u0000\u0000\bB\u0001" +
+            "\u0000\u0000\u0000\nD\u0001\u0000\u0000\u0000\fF\u0001\u0000\u0000\u0000" +
+            "\u000eN\u0001\u0000\u0000\u0000\u0010R\u0001\u0000\u0000\u0000\u0012T" +
+            "\u0001\u0000\u0000\u0000\u0014\u0015\u0003\u0002\u0001\u0000\u0015\u0001" +
+            "\u0001\u0000\u0000\u0000\u0016\u0017\u0006\u0001\uffff\uffff\u0000\u0017" +
+            "\u0018\u0003\u0004\u0002\u0000\u0018!\u0001\u0000\u0000\u0000\u0019\u001a" +
+            "\n\u0003\u0000\u0000\u001a\u001b\u0005\u0012\u0000\u0000\u001b \u0003" +
+            "\u0002\u0001\u0004\u001c\u001d\n\u0002\u0000\u0000\u001d\u001e\u0005\u0013" +
+            "\u0000\u0000\u001e \u0003\u0002\u0001\u0003\u001f\u0019\u0001\u0000\u0000" +
+            "\u0000\u001f\u001c\u0001\u0000\u0000\u0000 #\u0001\u0000\u0000\u0000!" +
+            "\u001f\u0001\u0000\u0000\u0000!\"\u0001\u0000\u0000\u0000\"\u0003\u0001" +
             "\u0000\u0000\u0000#!\u0001\u0000\u0000\u0000$&\u0005\u0010\u0000\u0000" +
             "%$\u0001\u0000\u0000\u0000%&\u0001\u0000\u0000\u0000&(\u0001\u0000\u0000" +
             "\u0000\')\u0005\u0001\u0000\u0000(\'\u0001\u0000\u0000\u0000()\u0001\u0000" +
@@ -1053,11 +1085,13 @@ public class QueryParser extends Parser {
             "\u0000?=\u0001\u0000\u0000\u0000@A\u0005\u001a\u0000\u0000AC\u0001\u0000" +
             "\u0000\u0000B6\u0001\u0000\u0000\u0000B7\u0001\u0000\u0000\u0000C\t\u0001" +
             "\u0000\u0000\u0000DE\u0007\u0001\u0000\u0000E\u000b\u0001\u0000\u0000" +
-            "\u0000FG\u0005\u0014\u0000\u0000G\r\u0001\u0000\u0000\u0000HI\u0003\u0010" +
-            "\b\u0000IJ\u0005\u0016\u0000\u0000JK\u0003\u0012\t\u0000K\u000f\u0001" +
-            "\u0000\u0000\u0000LM\u0007\u0002\u0000\u0000M\u0011\u0001\u0000\u0000" +
-            "\u0000NO\u0007\u0002\u0000\u0000O\u0013\u0001\u0000\u0000\u0000\b\u001f" +
-            "!%(-2=B";
+            "\u0000FK\u0005\u0014\u0000\u0000GH\u0005\u0017\u0000\u0000HJ\u0005\u0014" +
+            "\u0000\u0000IG\u0001\u0000\u0000\u0000JM\u0001\u0000\u0000\u0000KI\u0001" +
+            "\u0000\u0000\u0000KL\u0001\u0000\u0000\u0000L\r\u0001\u0000\u0000\u0000" +
+            "MK\u0001\u0000\u0000\u0000NO\u0003\u0010\b\u0000OP\u0005\u0016\u0000\u0000" +
+            "PQ\u0003\u0012\t\u0000Q\u000f\u0001\u0000\u0000\u0000RS\u0007\u0002\u0000" +
+            "\u0000S\u0011\u0001\u0000\u0000\u0000TU\u0007\u0002\u0000\u0000U\u0013" +
+            "\u0001\u0000\u0000\u0000\t\u001f!%(-2=BK";
     public static final ATN _ATN = new ATNDeserializer().deserialize(_serializedATN.toCharArray());
     static {
         _decisionToDFA = new DFA[_ATN.getNumberOfDecisions()];
