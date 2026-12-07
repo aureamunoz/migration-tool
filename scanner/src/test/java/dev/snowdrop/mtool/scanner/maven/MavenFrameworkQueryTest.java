@@ -202,6 +202,34 @@ public class MavenFrameworkQueryTest {
     }
 
     @Test
+    void springBootDependenciesAsParent() throws IOException {
+        // spring-boot-dependencies used as the parent (instead of spring-boot-starter-parent) and no Spring Boot
+        // dependency or plugin, e.g. an aggregator pom: detected from the parent only
+        String pom = """
+                <?xml version="1.0" encoding="UTF-8"?>
+                <project xmlns="http://maven.apache.org/POM/4.0.0">
+                  <modelVersion>4.0.0</modelVersion>
+                  <parent>
+                    <groupId>org.springframework.boot</groupId>
+                    <artifactId>spring-boot-dependencies</artifactId>
+                    <version>3.4.1</version>
+                    <relativePath/>
+                  </parent>
+                  <groupId>com.todo</groupId>
+                  <artifactId>aggregator</artifactId>
+                  <version>0.0.1-SNAPSHOT</version>
+                  <packaging>pom</packaging>
+                </project>
+                """;
+        int parent = lineOf(pom, "<parent>");
+        String declaration = "parent org.springframework.boot:spring-boot-dependencies:3.4.1";
+        assertEquals(List.of(
+                "spring-boot:3.4.1 | pom.xml:" + parent + " | " + declaration,
+                "spring:6.2.1 | pom.xml:" + parent + " | via spring-boot (" + declaration + ")"),
+                query(pom, "framework.version", Map.of()));
+    }
+
+    @Test
     void springBootBomWithProperty() throws IOException {
         int bom = lineOf(SPRING_BOOT_BOM, "<dependency>");
         assertEquals(List.of(
