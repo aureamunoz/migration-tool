@@ -92,7 +92,8 @@ public class FrameworkDetector {
 
     private Optional<Framework> springBoot() {
         Optional<Declaration> declaration = first(
-                parent(p -> is(p.getGroupId(), p.getArtifactId(), "org.springframework.boot", "spring-boot-starter-parent")),
+                // Any Spring Boot parent: spring-boot-starter-parent, or spring-boot-dependencies used as the parent
+                parent(p -> "org.springframework.boot".equals(p.getGroupId())),
                 bomImport(d -> is(d.getGroupId(), d.getArtifactId(), "org.springframework.boot", "spring-boot-dependencies")),
                 dependency(d -> "org.springframework.boot".equals(d.getGroupId())),
                 plugin(p -> is(p.getGroupId(), p.getArtifactId(), "org.springframework.boot", "spring-boot-maven-plugin")));
