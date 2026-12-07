@@ -20,6 +20,24 @@ http POST :8080/mcp "$ACCEPT" "$VERSION" Mcp-Method:tools/list \
   jsonrpc=2.0 id:=1 method=tools/list params:="{$META}"
 ```
 
+## Analyze
+
+Analyze an application (`query` is required: queries `<fileType> <symbol> <operation>` separated by `;`). The
+`project_path` must be under `QUARKIT_ALLOWED_DIRS`:
+```shell
+http POST :8080/mcp "$ACCEPT" "$VERSION" Mcp-Method:tools/call Mcp-Name:quarkit_analyze \
+  jsonrpc=2.0 id:=18 method=tools/call \
+  params:="{\"name\":\"quarkit_analyze\",\"arguments\":{\"query\":\"java class all;java annotation all;pom dependency all;properties all\",\"project_path\":\"/Users/cmoullia/code/quarkus/mtool/quarkit/applications/spring-boot-todo-app\"},$META}"
+```
+
+Or read the `params` (tool name, arguments and `_meta`) from a JSON file with `:=@` (path relative to the root of the
+git project):
+```shell
+http POST :8080/mcp "$ACCEPT" "$VERSION" Mcp-Method:tools/call Mcp-Name:quarkit_analyze \
+  jsonrpc=2.0 id:=18 method=tools/call \
+  params:=@mcp/requests/analyze-params.json
+```
+
 ## References
 
 List the reference maps (annotation, config, dependency) with their sections and number of records:
