@@ -35,6 +35,11 @@ public class FilesystemAccessGuardrail implements ToolInputGuardrail {
                 validatePath(value, argName, allowed);
             }
         }
+        // query: the analyze tool reads the plan file when the query is the path of a YAML or JSON file
+        String query = args.getString("query");
+        if (AnalyzeTools.isPlanFile(query)) {
+            validatePath(query.trim(), "query", allowed);
+        }
     }
 
     private void validatePath(String pathStr, String argName, List<Path> allowed) {

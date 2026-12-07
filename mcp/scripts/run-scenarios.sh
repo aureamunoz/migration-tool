@@ -1,14 +1,15 @@
 #!/usr/bin/env bash
 # User command (never started by a skill): runs the analyze skill scenarios with the ACP agents and appends, for each run, a row to a Markdown table:
 # time measured and tokens consumed by the agent session.
-#   - scenario 1: the agent writes the JSON report, then builds the Markdown report with jq
-#   - scenario 2: the MCP server writes the JSON report and, depending on report_type, the Markdown or YAML report
+#   - scenario 1: the MCP server runs the queries of the plan PLAN_PATH, writes the JSON report and, depending on
+#     report_type, the Markdown or YAML report
+#   - scenario 2: the agent writes the JSON report, then builds the Markdown report with jq
 #
 # Usage (from anywhere):
 #   ./mcp/scripts/run-scenarios.sh                      # all the agents and scenarios
-#   ./mcp/scripts/run-scenarios.sh -a bob -s 2          # one agent, one scenario
-#   ./mcp/scripts/run-scenarios.sh -s 2 -t yml          # report_type of scenario 2: json, md (default) or yml
-#   ./mcp/scripts/run-scenarios.sh -s 2 -t json,md,yml  # one run of scenario 2 per type (same as -t json -t md -t yml)
+#   ./mcp/scripts/run-scenarios.sh -a bob -s 1          # one agent, one scenario
+#   ./mcp/scripts/run-scenarios.sh -s 1 -t yml          # report_type of scenario 1: json, md (default) or yml
+#   ./mcp/scripts/run-scenarios.sh -s 1 -t json,md,yml  # one run of scenario 1 per type (same as -t json -t md -t yml)
 #   ./mcp/scripts/run-scenarios.sh -o results.md        # another results file
 #
 # Prerequisite: the quarkit-http MCP server is running (acp mcp serve -e QUARKIT_ALLOWED_DIRS=... quarkit-http)
@@ -17,12 +18,14 @@
 #   PROJECT_PATH  application to analyze (default: <repo>/applications/spring-boot-todo-app)
 #   OUTPUT_PATH   JSON analyze report (default: <repo>/applications/reports/quarkit-analyze.json). It must be within
 #                 the QUARKIT_ALLOWED_DIRS of the MCP server, like PROJECT_PATH, otherwise the server rejects it
+#   PLAN_PATH     plan of scenario 1 (default: <repo>/mcp/skills/analyze/plans/java-app-v2.yml). It must also be
+#                 within the QUARKIT_ALLOWED_DIRS of the MCP server
 
 # Compatible with the bash 3.2 of macOS: no mapfile, no ${var,,}
 set -u
 
 usage() {
-    sed -n '2,19p' "$0" | sed 's/^# \{0,1\}//'
+    sed -n '2,22p' "$0" | sed 's/^# \{0,1\}//'
 }
 
 # Options: -a/--agent, -s/--scenario and -t/--type can be repeated
@@ -51,11 +54,12 @@ cd "$REPO_DIR" || exit 1
 
 PROJECT_PATH="${PROJECT_PATH:-$REPO_DIR/applications/spring-boot-todo-app}"
 OUTPUT_PATH="${OUTPUT_PATH:-$REPO_DIR/applications/reports/quarkit-analyze.json}"
+PLAN_PATH="${PLAN_PATH:-$REPO_DIR/mcp/skills/analyze/plans/java-app-v2.yml}"
 AGENTS=(claude-acp bob)
 [ ${#AGENT_FLAGS[@]} -gt 0 ] && AGENTS=("${AGENT_FLAGS[@]}")
 SCENARIOS=(1 2)
 [ ${#SCENARIO_FLAGS[@]} -gt 0 ] && SCENARIOS=("${SCENARIO_FLAGS[@]}")
-# The MCP tool writes one report type per call: one run of scenario 2 per type. The -t values can be repeated or
+# The MCP tool writes one report type per call: one run of scenario 1 per type. The -t values can be repeated or
 # separated by ',' or '+': -t json,md,yml = -t json -t md -t yml = 3 runs (JSON only, JSON + Markdown, JSON + YAML)
 REPORT_TYPES=(md)
 if [ ${#TYPE_FLAGS[@]} -gt 0 ]; then
@@ -142,12 +146,13 @@ fi
 
 for AGENT in "${AGENTS[@]}"; do
     for SCENARIO in "${SCENARIOS[@]}"; do
-        # Scenario 1 always builds the Markdown report with jq (one run): report_type is only passed to scenario 2
+        # Scenario 2 always builds the Markdown report with jq (one run): the plan and report_type are only passed to
+        # scenario 1
         reports=("${REPORT_TYPES[@]}")
-        [ "$SCENARIO" = 1 ] && reports=(md)
+        [ "$SCENARIO" = 2 ] && reports=(md)
         for report in "${reports[@]}"; do
             prompt="Analyze the application with tools. Project_path is: $PROJECT_PATH. output_path: $OUTPUT_PATH."
-            [ "$SCENARIO" = 1 ] || prompt="$prompt report_type: $report"
+            [ "$SCENARIO" = 1 ] && prompt="$prompt plan: $PLAN_PATH. report_type: $report"
             base="${OUTPUT_PATH%.json}"
             rm -f "$OUTPUT_PATH" "$base.md" "$base.yml"
             start="$(date +%s)"

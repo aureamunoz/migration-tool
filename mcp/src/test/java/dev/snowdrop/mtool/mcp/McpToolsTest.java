@@ -687,4 +687,280 @@ public class McpToolsTest {
         assertFalse(Files.exists(tempDir.resolve("quarkit-analyze.md")));
         assertFalse(Files.exists(tempDir.resolve("quarkit-analyze.yml")));
     }
+
+    // --- query: path of a plan file
+
+    private static final String PLAN = """
+            name: Plan to analyze the sample project
+            scanner: treesitter
+            queries:
+              - id: java-classes
+                description: Classes of the project
+                query: find all java.class
+              - id: java-annotations
+                query: find all java.annotation
+              - id: java-interfaces
+                query: find all java.interface
+              - id: properties
+                query: find all properties
+              - id: bad
+                query: not a query !
+            """;
+
+    private static JsonObject analyzeToJson(Path project, Path planFile) {
+        JsonObject[] report = new JsonObject[1];
+        McpAssured.newConnectedStreamableClient().when()
+                .toolsCall("quarkit_analyze", Map.of("project_path", project.toString(), "query", planFile.toString(),
+                        "return_json", true),
+                        toolResponse -> {
+                            assertFalse(toolResponse.isError(), toolResponse.toString());
+                            report[0] = new JsonObject(toolResponse.firstContent().asText().text());
+                        })
+                .thenAssertResults();
+        return report[0];
+    }
+
+    @Test
+    public void testAnalyzeWithPlanFile(@TempDir Path tempDir, @TempDir Path planDir) throws IOException {
+        createSampleProject(tempDir);
+        Path planFile = Files.writeString(planDir.resolve("plan.yml"), PLAN);
+        Path inlineReport = tempDir.resolve("inline.json");
+        Path planReport = tempDir.resolve("plan.json");
+
+        McpStreamableTestClient client = McpAssured.newConnectedStreamableClient();
+        client.when()
+                .toolsCall("quarkit_analyze", Map.of("project_path", tempDir.toString(), "query", SAMPLE_QUERIES,
+                        "output_path", inlineReport.toString()),
+                        toolResponse -> assertFalse(toolResponse.isError(), toolResponse.toString()))
+                .toolsCall("quarkit_analyze", Map.of("project_path", tempDir.toString(), "query", planFile.toString(),
+                        "output_path", planReport.toString()),
+                        toolResponse -> {
+                            assertFalse(toolResponse.isError(), toolResponse.toString());
+                            String text = toolResponse.firstContent().asText().text();
+                            assertTrue(text.startsWith("status: FOUND\nplan: Plan to analyze the sample project\n"), text);
+                            assertTrue(text.contains(" across 5 query(ies), 1 invalid query(ies)\n"), text);
+                        })
+                .thenAssertResults();
+
+        // The plan finds the same matches as the inline queries
+        JsonObject inline = new JsonObject(Files.readString(inlineReport));
+        JsonObject plan = new JsonObject(Files.readString(planReport));
+        assertTrue(plan.getInteger("totalMatches") > 0, plan.toString());
+        assertEquals(inline.getInteger("totalMatches"), plan.getInteger("totalMatches"));
+        assertEquals(inline.getJsonObject("matchesPerFileType"), plan.getJsonObject("matchesPerFileType"));
+        assertEquals("Plan to analyze the sample project", plan.getString("plan"));
+        assertFalse(plan.containsKey("precondition"), plan.toString());
+
+        // Each query of the report has the id of the plan query, its description and the scanner which ran it
+        JsonArray queries = plan.getJsonArray("queries");
+        JsonObject classes = queries.getJsonObject(0);
+        assertEquals("java-classes", classes.getString("id"));
+        assertEquals("find all java.class", classes.getString("query"));
+        assertEquals("Classes of the project", classes.getString("description"));
+        assertEquals("treesitter", classes.getString("scanner"));
+        assertEquals(inline.getJsonArray("queries").getJsonObject(0).getJsonArray("matches"),
+                classes.getJsonArray("matches"));
+        assertFalse(queries.getJsonObject(1).containsKey("description"), queries.getJsonObject(1).toString());
+
+        // The query which cannot be parsed is reported as invalid
+        JsonObject bad = queries.getJsonObject(4);
+        assertEquals("bad", bad.getString("id"));
+        assertEquals(1, plan.getInteger("invalidQueries"));
+        assertEquals("query cannot be parsed with the query language, e.g. 'find all java.class'", bad.getString("error"));
+        assertNull(bad.getString("scanner"));
+
+        // An inline query has the query itself as id, and no plan
+        assertEquals("java class all", inline.getJsonArray("queries").getJsonObject(0).getString("id"));
+        assertFalse(inline.containsKey("plan"), inline.toString());
+    }
+
+    @Test
+    public void testAnalyzeWithPlanFileOrQuery(@TempDir Path tempDir, @TempDir Path planDir) throws IOException {
+        createSampleProject(tempDir);
+        // The clauses combined with OR are all run: their matches are aggregated in the report of the query
+        Path planFile = Files.writeString(planDir.resolve("plan.yaml"), """
+                name: or
+                queries:
+                  - id: java-types
+                    query: find all java.class OR find all java.interface
+                """);
+        JsonObject report = analyzeToJson(tempDir, planFile);
+        JsonObject query = report.getJsonArray("queries").getJsonObject(0);
+        assertEquals("java-types", query.getString("id"));
+        assertEquals(2, query.getInteger("count"), report.toString());
+        assertEquals(2, report.getJsonObject("matchesPerFileType").getInteger("java"));
+    }
+
+    @Test
+    public void testAnalyzeWithJsonPlanFile(@TempDir Path tempDir, @TempDir Path planDir) throws IOException {
+        createSampleProject(tempDir);
+        Path planFile = Files.writeString(planDir.resolve("plan.json"), """
+                {"name": "json plan", "queries": [{"id": "java-classes", "query": "find all java.class"}]}
+                """);
+        JsonObject report = analyzeToJson(tempDir, planFile);
+        assertEquals("json plan", report.getString("plan"));
+        assertEquals("java-classes", report.getJsonArray("queries").getJsonObject(0).getString("id"));
+    }
+
+    @Test
+    public void testScannerOfAPlanQuery(@TempDir Path tempDir, @TempDir Path planDir) throws IOException {
+        createSampleProject(tempDir);
+        Path planFile = Files.writeString(planDir.resolve("plan.yml"), """
+                name: scanners
+                queries:
+                  - id: java-classes
+                    query: find all java.class
+                    scanner: treesitter
+                  - id: java-classes-maven
+                    query: find all java.class
+                    scanner: maven
+                """);
+        JsonObject report = analyzeToJson(tempDir, planFile);
+        JsonArray queries = report.getJsonArray("queries");
+        assertEquals("treesitter", queries.getJsonObject(0).getString("scanner"));
+        assertTrue(queries.getJsonObject(0).getInteger("count") > 0, report.toString());
+        // The scanner of the query does not support it: the query is invalid, no other scanner is used
+        JsonObject maven = queries.getJsonObject(1);
+        assertEquals(0, maven.getInteger("count"));
+        assertEquals("the scanner 'maven' does not support the clause java.class (find all)", maven.getString("error"));
+        assertEquals(1, report.getInteger("invalidQueries"));
+    }
+
+    @Test
+    public void testPlanPreconditionMatched(@TempDir Path tempDir, @TempDir Path planDir) throws IOException {
+        createSampleProject(tempDir);
+        Path planFile = Files.writeString(planDir.resolve("plan.yml"), """
+                name: precondition
+                precondition: find all java.class
+                queries:
+                  - id: properties
+                    query: find all properties
+                """);
+        JsonObject report = analyzeToJson(tempDir, planFile);
+        assertEquals("FOUND", report.getString("status"));
+        JsonObject precondition = report.getJsonObject("precondition");
+        assertEquals("find all java.class", precondition.getString("query"));
+        assertTrue(precondition.getBoolean("matched"), report.toString());
+        assertEquals("treesitter", precondition.getString("scanner"));
+        assertTrue(precondition.getInteger("count") > 0);
+        assertEquals(1, report.getJsonArray("queries").size());
+    }
+
+    @Test
+    public void testPlanPreconditionNotMet(@TempDir Path tempDir, @TempDir Path planDir) throws IOException {
+        // No Java file: the precondition is not met, the queries are not run but the report is saved
+        Files.createDirectories(tempDir.resolve("src/main/resources"));
+        Files.writeString(tempDir.resolve("src/main/resources/application.properties"), "server.port=8081\n");
+        Path planFile = Files.writeString(planDir.resolve("plan.yml"), """
+                name: precondition
+                precondition: find all java.class
+                queries:
+                  - id: properties
+                    query: find all properties
+                """);
+        Path outputFile = tempDir.resolve("quarkit-analyze.json");
+
+        McpStreamableTestClient client = McpAssured.newConnectedStreamableClient();
+        client.when()
+                .toolsCall("quarkit_analyze", Map.of("project_path", tempDir.toString(), "query", planFile.toString()),
+                        toolResponse -> {
+                            // Not an error: the project does not meet the precondition
+                            assertFalse(toolResponse.isError(), toolResponse.toString());
+                            assertEquals(
+                                    """
+                                            status: PRECONDITION_FAILED
+                                            plan: precondition
+                                            precondition: find all java.class (not met)
+                                            summary: Precondition not met in project '%s': find all java.class. The 1 query(ies) of the plan were not run
+                                            projectPath: %s
+                                            outputPath: %s
+                                            totalMatches: 0
+                                            invalidQueries: 0
+                                            matchesPerFileType: none"""
+                                            .formatted(tempDir, tempDir, outputFile),
+                                    toolResponse.firstContent().asText().text());
+                        })
+                .thenAssertResults();
+
+        JsonObject report = new JsonObject(Files.readString(outputFile));
+        assertEquals("PRECONDITION_FAILED", report.getString("status"));
+        assertFalse(report.getJsonObject("precondition").getBoolean("matched"));
+        assertEquals(0, report.getJsonArray("queries").size());
+    }
+
+    @Test
+    public void testPlanPreconditionWithAnd(@TempDir Path tempDir, @TempDir Path planDir) throws IOException {
+        // With AND, each clause must have at least one match: e.g. find all java.class means count(java.class) > 0
+        Files.createDirectories(tempDir.resolve("src/main/java/demo"));
+        Files.writeString(tempDir.resolve("src/main/java/demo/Hello.java"), "package demo; public class Hello {}");
+        Path met = Files.writeString(planDir.resolve("met.yml"), """
+                precondition: find all java.class AND find all java.class
+                queries:
+                  - {id: java-classes, query: find all java.class}
+                """);
+        // No interface in the project: the second clause has no match
+        Path notMet = Files.writeString(planDir.resolve("not-met.yml"), """
+                precondition: find all java.class AND find all java.interface
+                queries:
+                  - {id: java-classes, query: find all java.class}
+                """);
+
+        JsonObject report = analyzeToJson(tempDir, met);
+        assertTrue(report.getJsonObject("precondition").getBoolean("matched"), report.toString());
+        assertEquals(1, report.getJsonArray("queries").size());
+
+        report = analyzeToJson(tempDir, notMet);
+        assertEquals("PRECONDITION_FAILED", report.getString("status"));
+        // The matches of the clause which matched are kept, to show why
+        assertEquals(1, report.getJsonObject("precondition").getInteger("count"), report.toString());
+        assertEquals(0, report.getJsonArray("queries").size());
+    }
+
+    @Test
+    public void testAnalyzeWithInvalidPlanFile(@TempDir Path tempDir) throws IOException {
+        Path missing = tempDir.resolve("missing.yml");
+        // A plan of the former format: plain strings without id
+        Path former = Files.writeString(tempDir.resolve("former.yml"), "name: former\nqueries:\n  - find all java.class\n");
+
+        McpStreamableTestClient client = McpAssured.newConnectedStreamableClient();
+        client.when()
+                .toolsCall("quarkit_analyze", Map.of("project_path", tempDir.toString(), "query", missing.toString()),
+                        toolResponse -> {
+                            assertTrue(toolResponse.isError(), toolResponse.toString());
+                            assertEquals("Plan file not found: " + missing, toolResponse.firstContent().asText().text());
+                        })
+                .toolsCall("quarkit_analyze", Map.of("project_path", tempDir.toString(), "query", former.toString()),
+                        toolResponse -> {
+                            assertTrue(toolResponse.isError(), toolResponse.toString());
+                            assertTrue(toolResponse.firstContent().asText().text().startsWith("Invalid plan file " + former
+                                    + ": query #1 (find all java.class) must be an object with an 'id' and a 'query'"),
+                                    toolResponse.toString());
+                        })
+                .thenAssertResults();
+        // No report is saved when the plan cannot be read
+        assertFalse(Files.exists(tempDir.resolve("quarkit-analyze.json")));
+    }
+
+    @Test
+    public void testMarkdownReportOfAPlan(@TempDir Path tempDir, @TempDir Path planDir) throws IOException {
+        createSampleProject(tempDir);
+        Path planFile = Files.writeString(planDir.resolve("plan.yml"), PLAN);
+
+        McpStreamableTestClient client = McpAssured.newConnectedStreamableClient();
+        client.when()
+                .toolsCall("quarkit_analyze", Map.of("project_path", tempDir.toString(), "query", planFile.toString(),
+                        "report_type", "md"),
+                        toolResponse -> assertFalse(toolResponse.isError(), toolResponse.toString()))
+                .thenAssertResults();
+
+        // The queries are listed by id, and the sections are filled from the matches of the plan queries
+        String markdown = Files.readString(tempDir.resolve("quarkit-analyze.md"));
+        assertTrue(markdown.contains("\n## Plan\nPlan to analyze the sample project\n"), markdown);
+        assertTrue(markdown.contains("\n- java-classes: "), markdown);
+        assertTrue(markdown.contains("\n- bad: query cannot be parsed"), markdown);
+        assertTrue(markdown.contains("\n- Hello (class)\n"), markdown);
+        assertTrue(markdown.contains("\n- Greeter (interface)\n"), markdown);
+        assertTrue(markdown.contains("\n- @Deprecated: 2\n"), markdown);
+        assertTrue(markdown.contains("\n- server.port=8081\n"), markdown);
+    }
 }

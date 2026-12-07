@@ -9,6 +9,7 @@ import java.util.stream.Stream;
 import java.util.stream.StreamSupport;
 
 import com.fasterxml.jackson.databind.JsonNode;
+import dev.snowdrop.mtool.model.analyze.ScannerType;
 import io.quarkus.qute.TemplateInstance;
 import jakarta.enterprise.context.ApplicationScoped;
 
@@ -49,7 +50,8 @@ public class MarkdownReport implements ReportGenerator {
     /**
      * Data of the Qute template {@code templates/MarkdownReport/report.md}, which lays out the Markdown report.
      */
-    record report(String summary, List<Count> queries, List<Count> fileTypes, List<Issue> issues,
+    record report(String summary, String plan, String precondition, List<Count> queries, List<Count> fileTypes,
+            List<Issue> issues,
             List<String> javaFiles, List<JavaType> types, List<Count> annotations, List<String> dependencies,
             List<String> properties, String outputPath) implements TemplateInstance {
     }
@@ -70,7 +72,7 @@ public class MarkdownReport implements ReportGenerator {
         List<JsonNode> queries = StreamSupport.stream(report.path("queries").spliterator(), false).toList();
 
         List<Count> perQuery = queries.stream()
-                .map(q -> new Count(q.path("query").asText(), q.path("count").asInt()))
+                .map(q -> new Count(id(q), q.path("count").asInt()))
                 .toList();
 
         List<Count> perFileType = report.path("matchesPerFileType").properties().stream()
@@ -79,12 +81,13 @@ public class MarkdownReport implements ReportGenerator {
 
         List<Issue> unmatchedOrErrors = queries.stream()
                 .filter(q -> q.path("count").asInt() == 0 || hasError(q))
-                .map(q -> new Issue(q.path("query").asText(), hasError(q) ? q.get("error").asText() : "no matches"))
+                .map(q -> new Issue(id(q), hasError(q) ? q.get("error").asText() : "no matches"))
                 .toList();
 
         List<String> javaFiles = queries.stream()
-                .filter(q -> q.path("query").asText().startsWith("java "))
-                .flatMap(MarkdownReport::results)
+                .flatMap(q -> StreamSupport.stream(q.path("matches").spliterator(), false))
+                .filter(m -> m.path("id").asText().startsWith("java-"))
+                .map(m -> m.path("result"))
                 .map(MarkdownReport::filePath)
                 .filter(Objects::nonNull)
                 .distinct()
@@ -92,26 +95,31 @@ public class MarkdownReport implements ReportGenerator {
                 .toList();
 
         List<JavaType> types = Stream.concat(
-                matches(queries, "java class all").map(r -> new JavaType(text(r), "class")),
-                matches(queries, "java interface all").map(r -> new JavaType(text(r), "interface")))
+                matches(queries, "java-class").map(r -> new JavaType(text(r), "class")),
+                matches(queries, "java-interface").map(r -> new JavaType(text(r), "interface")))
                 .toList();
 
-        List<Count> annotations = matches(queries, "java annotation all")
+        List<Count> annotations = matches(queries, "java-annotation")
                 .map(r -> r.path("name").asText())
                 .collect(Collectors.groupingBy(Function.identity(), TreeMap::new, Collectors.counting()))
                 .entrySet().stream()
                 .map(e -> new Count(e.getKey(), e.getValue()))
                 .toList();
 
-        List<String> dependencies = matches(queries, "pom dependency all")
+        List<String> dependencies = matches(queries, "pom-dependency")
                 .map(MarkdownReport::dependency)
                 .toList();
 
-        List<String> properties = matches(queries, "properties all")
+        List<String> properties = matches(queries, "properties-")
                 .map(MarkdownReport::text)
                 .toList();
 
-        return new report(report.path("summary").asText("null"), perQuery, perFileType, unmatchedOrErrors, javaFiles,
+        JsonNode precondition = report.path("precondition");
+        String preconditionText = precondition.isObject()
+                ? precondition.path("query").asText() + (precondition.path("matched").asBoolean() ? " (matched)" : " (not met)")
+                : null;
+        return new report(report.path("summary").asText("null"), report.path("plan").asText(null), preconditionText,
+                perQuery, perFileType, unmatchedOrErrors, javaFiles,
                 types, annotations, dependencies, properties, report.path("outputPath").asText("null")).render();
     }
 
@@ -120,15 +128,21 @@ public class MarkdownReport implements ReportGenerator {
         return error != null && !error.isNull();
     }
 
-    private static Stream<JsonNode> results(JsonNode query) {
-        return StreamSupport.stream(query.path("matches").spliterator(), false)
+    /**
+     * The results of the matches with the id {@code resultId} (e.g. {@code java-class}), found by the TreeSitter scanner
+     * whose text format is parsed by this report: from any query, inline or of a plan.
+     */
+    private static Stream<JsonNode> matches(List<JsonNode> queries, String resultId) {
+        return queries.stream()
+                .flatMap(q -> StreamSupport.stream(q.path("matches").spliterator(), false))
+                .filter(m -> resultId.equals(m.path("id").asText())
+                        && ScannerType.TREESITTER.label().equals(m.path("scannerType").asText()))
                 .map(m -> m.path("result"));
     }
 
-    private static Stream<JsonNode> matches(List<JsonNode> queries, String query) {
-        return queries.stream()
-                .filter(q -> query.equals(q.path("query").asText()))
-                .flatMap(MarkdownReport::results);
+    /** The id of the query: the id of the plan query, or the query itself for an inline query. */
+    private static String id(JsonNode query) {
+        return query.path("id").asText(query.path("query").asText());
     }
 
     private static String filePath(JsonNode result) {

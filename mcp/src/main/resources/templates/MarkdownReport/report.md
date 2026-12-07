@@ -1,5 +1,14 @@
 ## Summary
 {summary}
+{#if plan}
+
+## Plan
+{plan}
+{#if precondition}
+
+Precondition: {precondition}
+{/if}
+{/if}
 
 ## Matches per query
 {#for q in queries}

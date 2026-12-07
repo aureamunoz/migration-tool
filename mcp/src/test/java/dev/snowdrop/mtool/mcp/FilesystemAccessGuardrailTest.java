@@ -144,6 +144,29 @@ public class FilesystemAccessGuardrailTest {
         assertTrue(Files.exists(outputPath), outputPath.toString());
     }
 
+    // --- query: path of a plan file (quarkit_analyze)
+
+    @Test
+    public void testPlanFileOutsideAllowedDirsIsRejected(@TempDir Path tempDir) {
+        Path planFile = outside(tempDir, "plan.yml");
+        assertRejected("quarkit_analyze", Map.of("project_path", tempDir.toString(), "query", planFile.toString()),
+                "Access denied: path '" + planFile + "' " + OUTSIDE);
+    }
+
+    @Test
+    public void testPlanFileTraversalIsRejected(@TempDir Path tempDir) {
+        assertRejected("quarkit_analyze", Map.of("project_path", tempDir.toString(),
+                "query", tempDir.resolve("../plan.yaml").toString()),
+                "path traversal ('..') not permitted in argument 'query'");
+    }
+
+    @Test
+    public void testInlineQueriesAreNotCheckedAsAPath(@TempDir Path tempDir) {
+        // Not a plan file: the queries are not a path, even with a '..' or a '/'
+        assertAccepted("quarkit_analyze", Map.of("project_path", tempDir.toString(),
+                "query", "java class all;properties ..", "return_json", true));
+    }
+
     // --- target and source (quarkit_validate)
 
     @Test

@@ -38,6 +38,16 @@ http POST :8080/mcp "$ACCEPT" "$VERSION" Mcp-Method:tools/call Mcp-Name:quarkit_
   params:=@mcp/requests/analyze-params.json
 ```
 
+Analyze an application using a plan: `query` is then the path of the plan file (`.yaml`, `.yml` or `.json`). Each query
+of the plan has a mandatory `id` and `query` (query language), an optional `description` and `scanner`; the plan can
+define a preferred `scanner` and a `precondition` (see `mcp/skills/analyze/plans/java-app-v2.yml`). The plan file must also be
+under `QUARKIT_ALLOWED_DIRS`, e.g. `QUARKIT_ALLOWED_DIRS=<repo>/applications,<repo>/mcp/skills/analyze/plans`:
+```shell
+http POST :8080/mcp "$ACCEPT" "$VERSION" Mcp-Method:tools/call Mcp-Name:quarkit_analyze \
+  jsonrpc=2.0 id:=19 method=tools/call \
+  params:="{\"name\":\"quarkit_analyze\",\"arguments\":{\"query\":\"/Users/cmoullia/code/quarkus/mtool/quarkit/mcp/skills/analyze/plans/java-app-v2.yml\",\"project_path\":\"/Users/cmoullia/code/quarkus/mtool/quarkit/applications/spring-boot-todo-app\"},$META}"
+```
+
 ## References
 
 List the reference maps (annotation, config, dependency) with their sections and number of records:
