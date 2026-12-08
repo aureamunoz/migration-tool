@@ -17,6 +17,10 @@ queries:
     description: Frameworks used by the application (spring-boot, spring, quarkus) and their version
     query: find application.framework.version
     scanner: application
+  - id: java-version
+    description: Java level the application compiles for (maven.compiler.release, toolchain, sourceCompatibility, ...)
+    query: find application.java.version
+    scanner: application
   - id: java-classes
     query: find all java.class
   - id: java-interfaces

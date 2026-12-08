@@ -53,4 +53,13 @@ public class QueryApplicationTest {
         Assertions.assertEquals(List.of(new Query("application", "framework.version", "find", Map.of())),
                 parse("find application.framework.version"));
     }
+
+    @Test
+    public void findApplicationJavaVersion() {
+        Assertions.assertEquals(List.of(new Query("application", "java.version", "find", Map.of())),
+                parse("find application.java.version"));
+        // The value without key uses the default key of the symbol: version
+        Assertions.assertEquals(List.of(new Query("application", "java.version", "find", Map.of("version", "21"))),
+                parse("find application.java.version is '21'"));
+    }
 }

@@ -1,11 +1,16 @@
 <?xml version="1.0" encoding="UTF-8"?>
-<!-- Test fixture (not the real pom): a minimal Spring Boot parent managing the marker artifacts used by FrameworkDetector -->
+<!-- Test fixture (not the real pom): a minimal Spring Boot parent managing the marker artifacts used by FrameworkDetector,
+     and defining the Java level as the real parent (JavaVersionDetector) -->
 <project xmlns="http://maven.apache.org/POM/4.0.0">
   <modelVersion>4.0.0</modelVersion>
   <groupId>org.springframework.boot</groupId>
   <artifactId>spring-boot-starter-parent</artifactId>
   <version>3.5.3</version>
   <packaging>pom</packaging>
+  <properties>
+    <java.version>17</java.version>
+    <maven.compiler.release>${java.version}</maven.compiler.release>
+  </properties>
   <dependencyManagement>
     <dependencies>
       <dependency><groupId>org.springframework.boot</groupId><artifactId>spring-boot</artifactId><version>3.5.3</version></dependency>

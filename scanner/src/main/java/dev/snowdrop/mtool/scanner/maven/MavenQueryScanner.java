@@ -3,6 +3,7 @@ package dev.snowdrop.mtool.scanner.maven;
 import dev.snowdrop.mtool.model.analyze.Config;
 import dev.snowdrop.mtool.model.analyze.Result;
 import dev.snowdrop.mtool.model.analyze.MavenGav;
+import dev.snowdrop.mtool.model.application.JavaVersion;
 import dev.snowdrop.mtool.model.parser.Query;
 import dev.snowdrop.mtool.scanner.QueryScanner;
 import org.apache.maven.model.Dependency;
@@ -32,14 +33,15 @@ import java.util.Properties;
 import java.util.Set;
 
 /**
- * Scanner implementation for Maven POM queries. Handles queries like pom.dependency, pom.framework and
- * pom.framework.version.
+ * Scanner implementation for Maven POM queries. Handles queries like pom.dependency, pom.framework,
+ * pom.framework.version and pom.java.version.
  */
 public class MavenQueryScanner implements QueryScanner {
     private static final Logger logger = Logger.getLogger(MavenQueryScanner.class);
 
     static final String FRAMEWORK = "framework";
     static final String FRAMEWORK_VERSION = "framework.version";
+    static final String JAVA_VERSION = "java.version";
     static final String UNKNOWN_VERSION = "unknown";
 
     private ModelBuilder modelBuilder = null;
@@ -102,7 +104,8 @@ public class MavenQueryScanner implements QueryScanner {
         String fileType = query.fileType();
         return (fileType.contains("pom") && symbol.contains("dependency")
                 || fileType.equals("pom") && symbol.equals("dependencies")
-                || fileType.equals("pom") && (symbol.equals(FRAMEWORK) || symbol.equals(FRAMEWORK_VERSION)));
+                || fileType.equals("pom") && (symbol.equals(FRAMEWORK) || symbol.equals(FRAMEWORK_VERSION)
+                        || symbol.equals(JAVA_VERSION)));
     }
 
     private List<Result> executeSingleQuery(Config config, Query query) {
@@ -115,6 +118,9 @@ public class MavenQueryScanner implements QueryScanner {
 
         if (query.symbol().equals(FRAMEWORK) || query.symbol().equals(FRAMEWORK_VERSION)) {
             return frameworkResults(config, query, pomPath);
+        }
+        if (query.symbol().equals(JAVA_VERSION)) {
+            return javaVersionResults(config, query, pomPath);
         }
 
         // No GAVs defined, so let find all the dependencies
@@ -191,7 +197,46 @@ public class MavenQueryScanner implements QueryScanner {
     }
 
     /**
-     * The location as {@code <file relative to the application>:<line>}.
+     * Result of the query pom.java.version: the Java level the project compiles for, see {@link JavaVersionDetector}.
+     * The key 'version' filters the level, e.g. pom.java.version is '21'.
+     * <p>
+     * "21 | pom.xml:20 | property maven.compiler.release=${java.version} → java.version=21"
+     * <br>
+     * "unknown | pom.xml | not set (Maven default)"
+     */
+    private List<Result> javaVersionResults(Config config, Query query, Path pomPath) {
+        Optional<Model> rawModel = readRawModel(pomPath);
+        if (rawModel.isEmpty()) {
+            return List.of();
+        }
+        Optional<ModelBuildingResult> built = buildModelResult(pomPath);
+        // The raw models of the project and of its parents, without the super POM (model id "")
+        List<Model> lineage = built
+                .map(r -> r.getModelIds().stream().filter(id -> !id.isEmpty()).map(r::getRawModel)
+                        .filter(Objects::nonNull).toList())
+                .filter(models -> !models.isEmpty())
+                .orElse(List.of(rawModel.get()));
+        Model effectiveModel = built.map(ModelBuildingResult::getEffectiveModel).orElse(null);
+        JavaVersion javaVersion = new JavaVersionDetector(lineage, effectiveModel,
+                l -> location(config, pomPath, l), relative(config, pomPath)).detect();
+
+        String version = Objects.requireNonNullElse(javaVersion.version(), UNKNOWN_VERSION);
+        String expected = query.keyValues().get("version");
+        if (expected != null && !expected.isBlank() && !version.equals(JavaVersion.normalize(expected))) {
+            return List.of();
+        }
+        String result = String.format("%s | %s | %s", version, javaVersion.location(), javaVersion.declaration());
+        return List.of(new Result(query.fileType() + "-" + query.symbol(), getScannerType(), result));
+    }
+
+    private static String relative(Config config, Path file) {
+        return Paths.get(config.appPath()).toAbsolutePath().normalize().relativize(file.toAbsolutePath().normalize())
+                .toString();
+    }
+
+    /**
+     * The location as {@code <file relative to the application>:<line>}, or {@code <file name>:<line>} for a pom of
+     * the local repository (a parent).
      */
     private static String location(Config config, Path pomPath, InputLocation location) {
         Path file = pomPath;
@@ -200,6 +245,9 @@ public class MavenQueryScanner implements QueryScanner {
         }
         String relative = Paths.get(config.appPath()).toAbsolutePath().normalize()
                 .relativize(file.toAbsolutePath().normalize()).toString();
+        if (relative.startsWith("..") && file.getFileName() != null && file.toString().endsWith(".pom")) {
+            relative = file.getFileName().toString();
+        }
         return location == null ? relative : relative + ":" + location.getLineNumber();
     }
 
@@ -226,6 +274,14 @@ public class MavenQueryScanner implements QueryScanner {
      * built, e.g. offline and the parent or a BOM is not in the local repository.
      */
     private Optional<Model> buildEffectiveModel(Path pomPath) {
+        return buildModelResult(pomPath).map(ModelBuildingResult::getEffectiveModel);
+    }
+
+    /**
+     * The result of the building of the effective model: the effective model and the raw models of the project and of
+     * its parents (lineage). Empty when it cannot be built.
+     */
+    private Optional<ModelBuildingResult> buildModelResult(Path pomPath) {
         modelBuilder = new DefaultModelBuilderFactory().newInstance();
         DefaultModelBuildingRequest req = new DefaultModelBuildingRequest();
         req.setProcessPlugins(false);
@@ -235,7 +291,7 @@ public class MavenQueryScanner implements QueryScanner {
         req.setLocationTracking(true);
         req.setModelResolver(new RepositoryModelResolver(localRepository, offline));
         try {
-            return Optional.ofNullable(modelBuilder.build(req).getEffectiveModel());
+            return Optional.ofNullable(modelBuilder.build(req));
         } catch (Exception e) {
             logger.warnf("Could not build the effective model of %s, the versions are read from the pom.xml: %s", pomPath,
                     e.getMessage());

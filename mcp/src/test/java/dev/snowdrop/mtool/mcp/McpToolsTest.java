@@ -951,7 +951,7 @@ public class McpToolsTest {
     }
 
     @Test
-    public void testApplicationFrameworkGradle(@TempDir Path tempDir, @TempDir Path planDir) throws IOException {
+    public void testApplicationFrameworkAndJavaVersionGradle(@TempDir Path tempDir, @TempDir Path planDir) throws IOException {
         // A Gradle project: the frameworks are detected from the build.gradle (the Maven scanner cannot run in the
         // tests, see testApplicationBuildTool)
         createSampleProject(tempDir);
@@ -971,6 +971,8 @@ public class McpToolsTest {
                 queries:
                   - id: frameworks
                     query: find application.framework.version
+                  - id: java-version
+                    query: find application.java.version
                 """);
         JsonObject report = analyzeToJson(tempDir, planFile);
         assertTrue(report.getJsonObject("precondition").getBoolean("matched"), report.toString());
@@ -978,6 +980,10 @@ public class McpToolsTest {
         assertEquals("application", query.getString("scanner"));
         assertEquals("spring-boot:3.5.9 | build.gradle:3 | plugin org.springframework.boot:3.5.9",
                 query.getJsonArray("matches").getJsonObject(0).getString("result"), report.toString());
+        // No Java level declared in the build.gradle
+        JsonObject javaVersion = report.getJsonArray("queries").getJsonObject(1);
+        assertEquals("unknown | build.gradle | not set (Gradle default: the JDK running Gradle)",
+                javaVersion.getJsonArray("matches").getJsonObject(0).getString("result"), report.toString());
 
         // A Quarkus precondition is not met
         Path quarkusPlan = Files.writeString(planDir.resolve("quarkus.yml"), """
@@ -991,15 +997,15 @@ public class McpToolsTest {
     @Test
     public void testClauseNotSupportedByAnyScanner(@TempDir Path tempDir, @TempDir Path planDir) throws IOException {
         createSampleProject(tempDir);
-        // No scanner supports application.java.version (yet): an error, not "no match"
+        // No scanner supports application.packaging: an error, not "no match"
         Path query = Files.writeString(planDir.resolve("query.yml"), """
                 queries:
-                  - {id: java-version, query: find application.java.version}
+                  - {id: packaging, query: find application.packaging}
                   - {id: java-classes, query: find all java.class}
                 """);
         JsonObject report = analyzeToJson(tempDir, query);
         JsonObject framework = report.getJsonArray("queries").getJsonObject(0);
-        assertEquals("no scanner supports the clause application.java.version (find)",
+        assertEquals("no scanner supports the clause application.packaging (find)",
                 framework.getString("error"), report.toString());
         assertNull(framework.getString("scanner"));
         assertEquals(1, report.getInteger("invalidQueries"));
@@ -1007,16 +1013,16 @@ public class McpToolsTest {
 
         // In a precondition: not met, with the reason
         Path precondition = Files.writeString(planDir.resolve("precondition.yml"), """
-                precondition: find application.java.version AND find all java.class
+                precondition: find application.packaging AND find all java.class
                 queries:
                   - {id: java-classes, query: find all java.class}
                 """);
         report = analyzeToJson(tempDir, precondition);
         assertEquals("PRECONDITION_FAILED", report.getString("status"));
-        assertEquals("no scanner supports the clause application.java.version (find)",
+        assertEquals("no scanner supports the clause application.packaging (find)",
                 report.getJsonObject("precondition").getString("error"));
         assertTrue(report.getString("summary").endsWith(
-                "(no scanner supports the clause application.java.version (find))"), report.toString());
+                "(no scanner supports the clause application.packaging (find))"), report.toString());
     }
 
     @Test
