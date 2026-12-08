@@ -4,7 +4,8 @@ public enum ScannerType {
     OPENREWRITE("openrewrite"),
     MAVEN("maven"),
     FILE_SEARCH("file-search"),
-    TREESITTER("treesitter");
+    TREESITTER("treesitter"),
+    APPLICATION("application");
 
     private final String label;
 

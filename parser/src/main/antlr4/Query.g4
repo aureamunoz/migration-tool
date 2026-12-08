@@ -28,7 +28,8 @@ clause
 assignmentOp: 'is' | '=' | 'all';
 valueOrPairs: value | LPAREN keyValuePair (COMMA keyValuePair)* RPAREN;
 
-fileType: 'JAVA' | 'java' | 'POM' | 'pom' | 'TEXT' | 'text' | 'PROPERTY' | 'property' | 'PROPERTIES' | 'properties' | 'YAML' | 'yaml' | 'JSON' | 'json';
+// application: the facts about the whole application, whatever its build file, e.g. application.buildtool
+fileType: 'JAVA' | 'java' | 'POM' | 'pom' | 'APPLICATION' | 'application' | 'TEXT' | 'text' | 'PROPERTY' | 'property' | 'PROPERTIES' | 'properties' | 'YAML' | 'yaml' | 'JSON' | 'json';
 // A symbol can have several parts separated by a dot, e.g. pom.framework.version: its text is then "framework.version"
 symbol: ID (DOT ID)*;
 keyValuePair: key EQUALS value;

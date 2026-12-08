@@ -20,9 +20,9 @@ public class QueryParser extends Parser {
     protected static final DFA[] _decisionToDFA;
     protected static final PredictionContextCache _sharedContextCache = new PredictionContextCache();
     public static final int T__0 = 1, T__1 = 2, T__2 = 3, T__3 = 4, T__4 = 5, T__5 = 6, T__6 = 7, T__7 = 8, T__8 = 9,
-            T__9 = 10, T__10 = 11, T__11 = 12, T__12 = 13, T__13 = 14, T__14 = 15, FIND = 16, IS = 17,
-            AND = 18, OR = 19, ID = 20, QUOTED_STRING = 21, EQUALS = 22, DOT = 23, COMMA = 24, LPAREN = 25,
-            RPAREN = 26, WS = 27;
+            T__9 = 10, T__10 = 11, T__11 = 12, T__12 = 13, T__13 = 14, T__14 = 15, T__15 = 16, T__16 = 17,
+            FIND = 18, IS = 19, AND = 20, OR = 21, ID = 22, QUOTED_STRING = 23, EQUALS = 24, DOT = 25,
+            COMMA = 26, LPAREN = 27, RPAREN = 28, WS = 29;
     public static final int RULE_searchQuery = 0, RULE_operation = 1, RULE_clause = 2, RULE_assignmentOp = 3,
             RULE_valueOrPairs = 4, RULE_fileType = 5, RULE_symbol = 6, RULE_keyValuePair = 7,
             RULE_key = 8, RULE_value = 9;
@@ -38,10 +38,10 @@ public class QueryParser extends Parser {
 
     private static String[] makeLiteralNames() {
         return new String[] {
-                null, "'all'", "'JAVA'", "'java'", "'POM'", "'pom'", "'TEXT'", "'text'",
-                "'PROPERTY'", "'property'", "'PROPERTIES'", "'properties'", "'YAML'",
-                "'yaml'", "'JSON'", "'json'", null, "'is'", "'AND'", "'OR'", null, null,
-                "'='", "'.'", "','", "'('", "')'"
+                null, "'all'", "'JAVA'", "'java'", "'POM'", "'pom'", "'APPLICATION'",
+                "'application'", "'TEXT'", "'text'", "'PROPERTY'", "'property'", "'PROPERTIES'",
+                "'properties'", "'YAML'", "'yaml'", "'JSON'", "'json'", null, "'is'",
+                "'AND'", "'OR'", null, null, "'='", "'.'", "','", "'('", "')'"
         };
     }
 
@@ -50,8 +50,8 @@ public class QueryParser extends Parser {
     private static String[] makeSymbolicNames() {
         return new String[] {
                 null, null, null, null, null, null, null, null, null, null, null, null,
-                null, null, null, null, "FIND", "IS", "AND", "OR", "ID", "QUOTED_STRING",
-                "EQUALS", "DOT", "COMMA", "LPAREN", "RPAREN", "WS"
+                null, null, null, null, null, null, "FIND", "IS", "AND", "OR", "ID",
+                "QUOTED_STRING", "EQUALS", "DOT", "COMMA", "LPAREN", "RPAREN", "WS"
         };
     }
 
@@ -542,7 +542,7 @@ public class QueryParser extends Parser {
             {
                 setState(52);
                 _la = _input.LA(1);
-                if (!((((_la) & ~0x3f) == 0 && ((1L << _la) & 4325378L) != 0))) {
+                if (!((((_la) & ~0x3f) == 0 && ((1L << _la) & 17301506L) != 0))) {
                     _errHandler.recoverInline(this);
                 } else {
                     if (_input.LA(1) == Token.EOF)
@@ -716,7 +716,7 @@ public class QueryParser extends Parser {
             {
                 setState(68);
                 _la = _input.LA(1);
-                if (!((((_la) & ~0x3f) == 0 && ((1L << _la) & 65532L) != 0))) {
+                if (!((((_la) & ~0x3f) == 0 && ((1L << _la) & 262140L) != 0))) {
                     _errHandler.recoverInline(this);
                 } else {
                     if (_input.LA(1) == Token.EOF)
@@ -1042,7 +1042,7 @@ public class QueryParser extends Parser {
         return true;
     }
 
-    public static final String _serializedATN = "\u0004\u0001\u001bW\u0002\u0000\u0007\u0000\u0002\u0001\u0007\u0001\u0002" +
+    public static final String _serializedATN = "\u0004\u0001\u001dW\u0002\u0000\u0007\u0000\u0002\u0001\u0007\u0001\u0002" +
             "\u0002\u0007\u0002\u0002\u0003\u0007\u0003\u0002\u0004\u0007\u0004\u0002" +
             "\u0005\u0007\u0005\u0002\u0006\u0007\u0006\u0002\u0007\u0007\u0007\u0002" +
             "\b\u0007\b\u0002\t\u0007\t\u0001\u0000\u0001\u0000\u0001\u0001\u0001\u0001" +
@@ -1057,7 +1057,7 @@ public class QueryParser extends Parser {
             "\n\u0006\f\u0006M\t\u0006\u0001\u0007\u0001\u0007\u0001\u0007\u0001\u0007" +
             "\u0001\b\u0001\b\u0001\t\u0001\t\u0001\t\u0000\u0001\u0002\n\u0000\u0002" +
             "\u0004\u0006\b\n\f\u000e\u0010\u0012\u0000\u0003\u0003\u0000\u0001\u0001" +
-            "\u0011\u0011\u0016\u0016\u0001\u0000\u0002\u000f\u0001\u0000\u0014\u0015" +
+            "\u0013\u0013\u0018\u0018\u0001\u0000\u0002\u0011\u0001\u0000\u0016\u0017" +
             "U\u0000\u0014\u0001\u0000\u0000\u0000\u0002\u0016\u0001\u0000\u0000\u0000" +
             "\u0004%\u0001\u0000\u0000\u0000\u00064\u0001\u0000\u0000\u0000\bB\u0001" +
             "\u0000\u0000\u0000\nD\u0001\u0000\u0000\u0000\fF\u0001\u0000\u0000\u0000" +
@@ -1065,30 +1065,30 @@ public class QueryParser extends Parser {
             "\u0001\u0000\u0000\u0000\u0014\u0015\u0003\u0002\u0001\u0000\u0015\u0001" +
             "\u0001\u0000\u0000\u0000\u0016\u0017\u0006\u0001\uffff\uffff\u0000\u0017" +
             "\u0018\u0003\u0004\u0002\u0000\u0018!\u0001\u0000\u0000\u0000\u0019\u001a" +
-            "\n\u0003\u0000\u0000\u001a\u001b\u0005\u0012\u0000\u0000\u001b \u0003" +
-            "\u0002\u0001\u0004\u001c\u001d\n\u0002\u0000\u0000\u001d\u001e\u0005\u0013" +
+            "\n\u0003\u0000\u0000\u001a\u001b\u0005\u0014\u0000\u0000\u001b \u0003" +
+            "\u0002\u0001\u0004\u001c\u001d\n\u0002\u0000\u0000\u001d\u001e\u0005\u0015" +
             "\u0000\u0000\u001e \u0003\u0002\u0001\u0003\u001f\u0019\u0001\u0000\u0000" +
             "\u0000\u001f\u001c\u0001\u0000\u0000\u0000 #\u0001\u0000\u0000\u0000!" +
             "\u001f\u0001\u0000\u0000\u0000!\"\u0001\u0000\u0000\u0000\"\u0003\u0001" +
-            "\u0000\u0000\u0000#!\u0001\u0000\u0000\u0000$&\u0005\u0010\u0000\u0000" +
+            "\u0000\u0000\u0000#!\u0001\u0000\u0000\u0000$&\u0005\u0012\u0000\u0000" +
             "%$\u0001\u0000\u0000\u0000%&\u0001\u0000\u0000\u0000&(\u0001\u0000\u0000" +
             "\u0000\')\u0005\u0001\u0000\u0000(\'\u0001\u0000\u0000\u0000()\u0001\u0000" +
-            "\u0000\u0000)*\u0001\u0000\u0000\u0000*-\u0003\n\u0005\u0000+,\u0005\u0017" +
+            "\u0000\u0000)*\u0001\u0000\u0000\u0000*-\u0003\n\u0005\u0000+,\u0005\u0019" +
             "\u0000\u0000,.\u0003\f\u0006\u0000-+\u0001\u0000\u0000\u0000-.\u0001\u0000" +
             "\u0000\u0000.2\u0001\u0000\u0000\u0000/0\u0003\u0006\u0003\u000001\u0003" +
             "\b\u0004\u000013\u0001\u0000\u0000\u00002/\u0001\u0000\u0000\u000023\u0001" +
             "\u0000\u0000\u00003\u0005\u0001\u0000\u0000\u000045\u0007\u0000\u0000" +
-            "\u00005\u0007\u0001\u0000\u0000\u00006C\u0003\u0012\t\u000078\u0005\u0019" +
-            "\u0000\u00008=\u0003\u000e\u0007\u00009:\u0005\u0018\u0000\u0000:<\u0003" +
+            "\u00005\u0007\u0001\u0000\u0000\u00006C\u0003\u0012\t\u000078\u0005\u001b" +
+            "\u0000\u00008=\u0003\u000e\u0007\u00009:\u0005\u001a\u0000\u0000:<\u0003" +
             "\u000e\u0007\u0000;9\u0001\u0000\u0000\u0000<?\u0001\u0000\u0000\u0000" +
             "=;\u0001\u0000\u0000\u0000=>\u0001\u0000\u0000\u0000>@\u0001\u0000\u0000" +
-            "\u0000?=\u0001\u0000\u0000\u0000@A\u0005\u001a\u0000\u0000AC\u0001\u0000" +
+            "\u0000?=\u0001\u0000\u0000\u0000@A\u0005\u001c\u0000\u0000AC\u0001\u0000" +
             "\u0000\u0000B6\u0001\u0000\u0000\u0000B7\u0001\u0000\u0000\u0000C\t\u0001" +
             "\u0000\u0000\u0000DE\u0007\u0001\u0000\u0000E\u000b\u0001\u0000\u0000" +
-            "\u0000FK\u0005\u0014\u0000\u0000GH\u0005\u0017\u0000\u0000HJ\u0005\u0014" +
+            "\u0000FK\u0005\u0016\u0000\u0000GH\u0005\u0019\u0000\u0000HJ\u0005\u0016" +
             "\u0000\u0000IG\u0001\u0000\u0000\u0000JM\u0001\u0000\u0000\u0000KI\u0001" +
             "\u0000\u0000\u0000KL\u0001\u0000\u0000\u0000L\r\u0001\u0000\u0000\u0000" +
-            "MK\u0001\u0000\u0000\u0000NO\u0003\u0010\b\u0000OP\u0005\u0016\u0000\u0000" +
+            "MK\u0001\u0000\u0000\u0000NO\u0003\u0010\b\u0000OP\u0005\u0018\u0000\u0000" +
             "PQ\u0003\u0012\t\u0000Q\u000f\u0001\u0000\u0000\u0000RS\u0007\u0002\u0000" +
             "\u0000S\u0011\u0001\u0000\u0000\u0000TU\u0007\u0002\u0000\u0000U\u0013" +
             "\u0001\u0000\u0000\u0000\t\u001f!%(-2=BK";

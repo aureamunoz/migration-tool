@@ -211,7 +211,7 @@ public class AnalyzeTools {
                     + "Example: 'java class all;java annotation all';pom dependency all; properties all. "
                     + "Or the path of a plan file (ending with .yaml, .yml or .json, relative to the working directory of the "
                     + "server or absolute) with: 'name', optional 'scanner' (preferred scanner of the plan: "
-                    + "treesitter, maven, openrewrite or file-search), optional 'precondition' and 'queries'. Each query "
+                    + "treesitter, maven, openrewrite, file-search or application), optional 'precondition' and 'queries'. Each query "
                     + "has a mandatory 'id' (kebab-case, unique) and 'query' (written with the query language, e.g. "
                     + "'find all java.class' or \"pom.dependency is (gavs='org.springframework.boot:spring-boot-starter-parent:3.5.3')\"), "
                     + "an optional 'description' and an optional 'scanner' (the query is invalid when this scanner does "
@@ -503,6 +503,12 @@ public class AnalyzeTools {
                     queryScanner = registry.resolveScannerForQuery(cfg, q);
                 } catch (IllegalArgumentException e) {
                     return new ClauseResults(List.of(), List.of(), Set.of(), Map.of(), e.getMessage());
+                }
+                // The registry falls back to the openrewrite scanner, even when it does not support the clause: report
+                // the clause as not supported instead of "no match"
+                if (!queryScanner.supports(q)) {
+                    return new ClauseResults(List.of(), List.of(), Set.of(), Map.of(),
+                            "no scanner supports the clause " + describe(q));
                 }
             }
             List<Result> partial;

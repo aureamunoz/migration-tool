@@ -917,6 +917,71 @@ public class McpToolsTest {
     }
 
     @Test
+    public void testApplicationBuildTool(@TempDir Path tempDir, @TempDir Path planDir) throws IOException {
+        createSampleProject(tempDir);
+        Files.writeString(tempDir.resolve("pom.xml"), "<project/>");
+        Files.createDirectories(tempDir.resolve(".mvn/wrapper"));
+        Files.writeString(tempDir.resolve(".mvn/wrapper/maven-wrapper.properties"),
+                "distributionUrl=https://repo.maven.apache.org/maven2/org/apache/maven/apache-maven/3.9.4/apache-maven-3.9.4-bin.zip\n");
+        // The build tool is the precondition and a query of the plan: the application scanner is chosen, whatever the
+        // scanner of the plan
+        Path planFile = Files.writeString(planDir.resolve("plan.yml"), """
+                name: build tool
+                scanner: treesitter
+                precondition: find application.buildtool is 'Maven'
+                queries:
+                  - id: build-tool
+                    query: find application.buildtool
+                """);
+        JsonObject report = analyzeToJson(tempDir, planFile);
+        assertTrue(report.getJsonObject("precondition").getBoolean("matched"), report.toString());
+        assertEquals("application", report.getJsonObject("precondition").getString("scanner"));
+        JsonObject query = report.getJsonArray("queries").getJsonObject(0);
+        assertEquals("application", query.getString("scanner"));
+        assertEquals("Maven:3.9.4", query.getJsonArray("matches").getJsonObject(0).getString("result"));
+        assertEquals(1, report.getJsonObject("matchesPerFileType").getInteger("application"));
+
+        // A Gradle precondition is not met: the queries are not run
+        Path gradlePlan = Files.writeString(planDir.resolve("gradle.yml"), """
+                precondition: find application.buildtool is 'Gradle'
+                queries:
+                  - {id: build-tool, query: find application.buildtool}
+                """);
+        assertEquals("PRECONDITION_FAILED", analyzeToJson(tempDir, gradlePlan).getString("status"));
+    }
+
+    @Test
+    public void testClauseNotSupportedByAnyScanner(@TempDir Path tempDir, @TempDir Path planDir) throws IOException {
+        createSampleProject(tempDir);
+        // No scanner supports application.framework (yet): an error, not "no match"
+        Path query = Files.writeString(planDir.resolve("query.yml"), """
+                queries:
+                  - {id: framework, query: find application.framework is 'spring-boot'}
+                  - {id: java-classes, query: find all java.class}
+                """);
+        JsonObject report = analyzeToJson(tempDir, query);
+        JsonObject framework = report.getJsonArray("queries").getJsonObject(0);
+        assertEquals("no scanner supports the clause application.framework (find) {name=spring-boot}",
+                framework.getString("error"), report.toString());
+        assertNull(framework.getString("scanner"));
+        assertEquals(1, report.getInteger("invalidQueries"));
+        assertTrue(report.getJsonArray("queries").getJsonObject(1).getInteger("count") > 0);
+
+        // In a precondition: not met, with the reason
+        Path precondition = Files.writeString(planDir.resolve("precondition.yml"), """
+                precondition: find application.framework is 'spring-boot' AND find all java.class
+                queries:
+                  - {id: java-classes, query: find all java.class}
+                """);
+        report = analyzeToJson(tempDir, precondition);
+        assertEquals("PRECONDITION_FAILED", report.getString("status"));
+        assertEquals("no scanner supports the clause application.framework (find) {name=spring-boot}",
+                report.getJsonObject("precondition").getString("error"));
+        assertTrue(report.getString("summary").endsWith(
+                "(no scanner supports the clause application.framework (find) {name=spring-boot})"), report.toString());
+    }
+
+    @Test
     public void testAnalyzeWithInvalidPlanFile(@TempDir Path tempDir) throws IOException {
         Path missing = tempDir.resolve("missing.yml");
         // A plan of the former format: plain strings without id

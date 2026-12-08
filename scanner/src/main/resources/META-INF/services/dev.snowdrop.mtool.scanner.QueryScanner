@@ -2,3 +2,4 @@ dev.snowdrop.mtool.scanner.maven.MavenQueryScanner
 dev.snowdrop.mtool.scanner.openrewrite.OpenRewriteQueryScanner
 dev.snowdrop.mtool.scanner.file.FileSearchQueryScanner
 dev.snowdrop.mtool.scanner.treesitter.TreeSitterQueryScanner
+dev.snowdrop.mtool.scanner.application.ApplicationQueryScanner

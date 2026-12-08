@@ -136,13 +136,15 @@ class PlanLoaderTest {
 
     @Test
     void unknownScannerIsRejected() throws IOException {
-        assertEquals("plan: unknown scanner 'tree-sitter', use one of [openrewrite, maven, file-search, treesitter]",
+        assertEquals(
+                "plan: unknown scanner 'tree-sitter', use one of [openrewrite, maven, file-search, treesitter, application]",
                 error("""
                         scanner: tree-sitter
                         queries:
                           - {id: java-classes, query: find all java.class}
                         """));
-        assertEquals("query #1 'deps': unknown scanner 'mavne', use one of [openrewrite, maven, file-search, treesitter]",
+        assertEquals(
+                "query #1 'deps': unknown scanner 'mavne', use one of [openrewrite, maven, file-search, treesitter, application]",
                 error("""
                         queries:
                           - {id: deps, query: find all pom.dependency, scanner: mavne}
