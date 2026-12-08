@@ -6,12 +6,16 @@
 name: Plan to analyze java code source
 scanner: treesitter                  # preferred scanner of the plan
 
-# TODO - to be replaced with application.framework (not yet supported by a scanner)
-precondition: find pom.framework is 'spring-boot' AND find all java.class
+# The framework is detected according to the build tool (Maven or Gradle)
+precondition: find application.framework is 'spring-boot' AND find all java.class
 queries:
   - id: build-tool
     description: Build tool of the application (Maven, Gradle) and the version of its wrapper
     query: find application.buildtool
+    scanner: application
+  - id: frameworks
+    description: Frameworks used by the application (spring-boot, spring, quarkus) and their version
+    query: find application.framework.version
     scanner: application
   - id: java-classes
     query: find all java.class

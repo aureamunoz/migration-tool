@@ -41,4 +41,16 @@ public class QueryApplicationTest {
                 new Query("pom", "framework", "find", Map.of("name", "spring-boot"))),
                 visitor.getAndQueries().stream().toList());
     }
+
+    @Test
+    public void findApplicationFramework() {
+        Assertions.assertEquals(List.of(new Query("application", "framework", "find", Map.of("name", "spring-boot"))),
+                parse("find application.framework is 'spring-boot'"));
+    }
+
+    @Test
+    public void findApplicationFrameworkVersion() {
+        Assertions.assertEquals(List.of(new Query("application", "framework.version", "find", Map.of())),
+                parse("find application.framework.version"));
+    }
 }

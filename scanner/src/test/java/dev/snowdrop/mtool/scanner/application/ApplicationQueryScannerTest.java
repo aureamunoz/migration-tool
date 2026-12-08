@@ -148,7 +148,9 @@ class ApplicationQueryScannerTest {
         assertTrue(scanner.supports(BUILD_TOOL));
         assertTrue(scanner.supports(new Query("application", "buildtool", "", Map.of("name", "Maven"))));
         assertFalse(scanner.supports(new Query("pom", "buildtool", "find", Map.of())));
-        assertFalse(scanner.supports(new Query("application", "framework", "find", Map.of())));
+        assertTrue(scanner.supports(new Query("application", "framework", "find", Map.of())));
+        assertTrue(scanner.supports(new Query("application", "framework.version", "find", Map.of())));
+        assertFalse(scanner.supports(new Query("application", "java.version", "find", Map.of())));
     }
 
     @Test

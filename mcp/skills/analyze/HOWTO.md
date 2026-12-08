@@ -61,7 +61,7 @@ text (`status`, `plan`, `precondition`, `summary`, `projectPath`, `outputPath`, 
 the plan.
 
 The plan runs its queries only when the application meets its precondition: Spring Boot AND at least one Java class
-(`find pom.framework is 'spring-boot' AND find all java.class`). Otherwise, the status is `PRECONDITION_FAILED`: no query
+(`find application.framework is 'spring-boot' AND find all java.class`). Otherwise, the status is `PRECONDITION_FAILED`: no query
 is run, but the report is saved. Each query of the report has the `id` of the plan query and the scanner which ran it
 (e.g. `frameworks` is run by the `maven` scanner and finds `spring-boot:3.5.3`).
 

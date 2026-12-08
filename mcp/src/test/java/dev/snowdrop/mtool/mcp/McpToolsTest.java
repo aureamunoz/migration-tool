@@ -951,17 +951,55 @@ public class McpToolsTest {
     }
 
     @Test
+    public void testApplicationFrameworkGradle(@TempDir Path tempDir, @TempDir Path planDir) throws IOException {
+        // A Gradle project: the frameworks are detected from the build.gradle (the Maven scanner cannot run in the
+        // tests, see testApplicationBuildTool)
+        createSampleProject(tempDir);
+        Files.writeString(tempDir.resolve("build.gradle"), """
+                plugins {
+                  id 'java'
+                  id 'org.springframework.boot' version '3.5.9'
+                }
+                dependencies {
+                  implementation 'org.springframework.boot:spring-boot-starter-web'
+                }
+                """);
+        Path planFile = Files.writeString(planDir.resolve("plan.yml"), """
+                name: framework
+                scanner: treesitter
+                precondition: find application.framework is 'spring-boot' AND find all java.class
+                queries:
+                  - id: frameworks
+                    query: find application.framework.version
+                """);
+        JsonObject report = analyzeToJson(tempDir, planFile);
+        assertTrue(report.getJsonObject("precondition").getBoolean("matched"), report.toString());
+        JsonObject query = report.getJsonArray("queries").getJsonObject(0);
+        assertEquals("application", query.getString("scanner"));
+        assertEquals("spring-boot:3.5.9 | build.gradle:3 | plugin org.springframework.boot:3.5.9",
+                query.getJsonArray("matches").getJsonObject(0).getString("result"), report.toString());
+
+        // A Quarkus precondition is not met
+        Path quarkusPlan = Files.writeString(planDir.resolve("quarkus.yml"), """
+                precondition: find application.framework is 'quarkus'
+                queries:
+                  - {id: frameworks, query: find application.framework}
+                """);
+        assertEquals("PRECONDITION_FAILED", analyzeToJson(tempDir, quarkusPlan).getString("status"));
+    }
+
+    @Test
     public void testClauseNotSupportedByAnyScanner(@TempDir Path tempDir, @TempDir Path planDir) throws IOException {
         createSampleProject(tempDir);
-        // No scanner supports application.framework (yet): an error, not "no match"
+        // No scanner supports application.java.version (yet): an error, not "no match"
         Path query = Files.writeString(planDir.resolve("query.yml"), """
                 queries:
-                  - {id: framework, query: find application.framework is 'spring-boot'}
+                  - {id: java-version, query: find application.java.version}
                   - {id: java-classes, query: find all java.class}
                 """);
         JsonObject report = analyzeToJson(tempDir, query);
         JsonObject framework = report.getJsonArray("queries").getJsonObject(0);
-        assertEquals("no scanner supports the clause application.framework (find) {name=spring-boot}",
+        assertEquals("no scanner supports the clause application.java.version (find)",
                 framework.getString("error"), report.toString());
         assertNull(framework.getString("scanner"));
         assertEquals(1, report.getInteger("invalidQueries"));
@@ -969,16 +1007,16 @@ public class McpToolsTest {
 
         // In a precondition: not met, with the reason
         Path precondition = Files.writeString(planDir.resolve("precondition.yml"), """
-                precondition: find application.framework is 'spring-boot' AND find all java.class
+                precondition: find application.java.version AND find all java.class
                 queries:
                   - {id: java-classes, query: find all java.class}
                 """);
         report = analyzeToJson(tempDir, precondition);
         assertEquals("PRECONDITION_FAILED", report.getString("status"));
-        assertEquals("no scanner supports the clause application.framework (find) {name=spring-boot}",
+        assertEquals("no scanner supports the clause application.java.version (find)",
                 report.getJsonObject("precondition").getString("error"));
         assertTrue(report.getString("summary").endsWith(
-                "(no scanner supports the clause application.framework (find) {name=spring-boot})"), report.toString());
+                "(no scanner supports the clause application.java.version (find))"), report.toString());
     }
 
     @Test

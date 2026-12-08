@@ -49,7 +49,7 @@ Pass `report_type` only when the user gave it.
    ```
    status: FOUND
    plan: Plan to analyze java code source
-   precondition: find pom.framework is 'spring-boot' AND find all java.class (matched)
+   precondition: find application.framework is 'spring-boot' AND find all java.class (matched)
    summary: Found 87 match(es) in project '/path/to/app' across 7 query(ies)
    projectPath: /path/to/app
    outputPath: /path/to/app/quarkit-analyze.json, /path/to/app/quarkit-analyze.md
