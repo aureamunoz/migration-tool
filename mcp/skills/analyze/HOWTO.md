@@ -62,7 +62,8 @@ the plan.
 
 The plan runs its queries only when the application meets its precondition: Spring Boot AND at least one Java class
 (`find application.framework is 'spring-boot' AND find all java.class`). Otherwise, the status is `PRECONDITION_FAILED`: no query
-is run, but the report is saved. Each query of the report has the `id` of the plan query and the scanner which ran it
+is run, but the report is saved. When the precondition cannot be evaluated (e.g. a typo in a clause, so no scanner
+supports it), the status is `PRECONDITION_ERROR`: no query is run, and the `error` of the precondition gives the reason. Each query of the report has the `id` of the plan query and the scanner which ran it
 (e.g. `frameworks` is run by the `maven` scanner and finds `spring-boot:3.5.3`).
 
 **Note**: The report files are written by the MCP server process, so `output_path` must be a path that this process can write to, **within the allowed directories** (`QUARKIT_ALLOWED_DIRS`): the server rejects an `output_path` outside of them (`Access denied`), as it does for `project_path`. This applies to both scenarios, also with `return_json=true`.

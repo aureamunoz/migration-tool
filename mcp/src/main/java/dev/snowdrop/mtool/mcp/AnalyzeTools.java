@@ -56,6 +56,8 @@ public class AnalyzeTools {
     static final String STATUS_FOUND = "FOUND";
     static final String STATUS_NO_MATCHES = "NO_MATCHES";
     static final String STATUS_PRECONDITION_FAILED = "PRECONDITION_FAILED";
+    /** The precondition cannot be evaluated: a clause is not supported by any scanner, or its scanner failed. */
+    static final String STATUS_PRECONDITION_ERROR = "PRECONDITION_ERROR";
 
     /** Scanner used when neither the plan nor the query defines one. */
     static final String DEFAULT_SCANNER = ScannerType.TREESITTER.label();
@@ -114,17 +116,29 @@ public class AnalyzeTools {
     record Analysis(String projectPath, String plan, int queryCount, int totalMatches, int errors,
             List<QueryReport> queryReports, Map<String, Integer> matchesPerFileType, PreconditionReport precondition) {
 
+        /** The precondition was evaluated and is not met: the project does not match it. */
         boolean preconditionFailed() {
-            return precondition != null && !precondition.matched();
+            return precondition != null && !precondition.matched() && precondition.error() == null;
+        }
+
+        /** The precondition cannot be evaluated: it is not known whether the project matches it. */
+        boolean preconditionError() {
+            return precondition != null && precondition.error() != null;
         }
 
         String summary() {
             StringBuilder summary = new StringBuilder();
+            if (preconditionError()) {
+                return summary.append("Precondition cannot be evaluated in project '").append(projectPath).append("': ")
+                        .append(precondition.error()).append(". The ").append(queryCount)
+                        .append(" query(ies) of the plan were not run: check the precondition of the plan: ")
+                        .append(precondition.query())
+                        .toString();
+            }
             if (preconditionFailed()) {
                 return summary.append("Precondition not met in project '").append(projectPath).append("': ")
                         .append(precondition.query()).append(". The ").append(queryCount)
                         .append(" query(ies) of the plan were not run")
-                        .append(precondition.error() == null ? "" : " (" + precondition.error() + ")")
                         .toString();
             }
             if (totalMatches == 0) {
@@ -141,8 +155,9 @@ public class AnalyzeTools {
         }
 
         AnalyzeReport report(String outputPath) {
-            String status = preconditionFailed() ? STATUS_PRECONDITION_FAILED
-                    : totalMatches > 0 ? STATUS_FOUND : STATUS_NO_MATCHES;
+            String status = preconditionError() ? STATUS_PRECONDITION_ERROR
+                    : preconditionFailed() ? STATUS_PRECONDITION_FAILED
+                            : totalMatches > 0 ? STATUS_FOUND : STATUS_NO_MATCHES;
             return new AnalyzeReport(status, summary(), plan, projectPath, outputPath, totalMatches, errors,
                     matchesPerFileType, precondition, queryReports);
         }
@@ -197,7 +212,9 @@ public class AnalyzeTools {
             + "Accepts multiple queries separated by semicolons, e.g. 'java class all;java annotation all', or the path of "
             + "a plan file (YAML or JSON) listing the queries, e.g. 'mcp/skills/analyze/plans/java-app-v2.yml': each query of the "
             + "report then has the 'id' of the plan query. When the precondition of the plan is not matched, the queries "
-            + "are not run and the status is " + STATUS_PRECONDITION_FAILED + ". "
+            + "are not run and the status is " + STATUS_PRECONDITION_FAILED + ". When the precondition cannot be "
+            + "evaluated (e.g. a clause that no scanner supports), the queries are not run and the status is "
+            + STATUS_PRECONDITION_ERROR + ". "
             + "By default, the server saves the JSON analyze report, including all the matches, to the file 'output_path' and "
             + "returns only a summary: the agent must not write the report. 'outputPath' of the response lists the files saved "
             + "by the server. With report_type 'markdown' (or 'md') or 'yaml' (or 'yml'), the server also saves the Markdown "
@@ -329,7 +346,8 @@ public class AnalyzeTools {
         }
         if (report.precondition() != null) {
             fields.append("\nprecondition: ").append(report.precondition().query())
-                    .append(report.precondition().matched() ? " (matched)" : " (not met)");
+                    .append(report.precondition().matched() ? " (matched)"
+                            : report.precondition().error() != null ? " (error)" : " (not met)");
         }
         return fields
                 .append("\nsummary: ").append(report.summary())
@@ -421,7 +439,12 @@ public class AnalyzeTools {
         if (queries.precondition() != null) {
             precondition = precondition(cfg, registry, queries.precondition());
             if (!precondition.matched()) {
-                LOG.infof("Precondition not met for the project %s: %s", projectPath, queries.precondition());
+                if (precondition.error() != null) {
+                    LOG.warnf("Precondition cannot be evaluated for the project %s: %s (%s)", projectPath,
+                            queries.precondition(), precondition.error());
+                } else {
+                    LOG.infof("Precondition not met for the project %s: %s", projectPath, queries.precondition());
+                }
                 return new Analysis(projectPath, queries.plan(), queries.queries().size(), 0, 0, List.of(),
                         Map.of(), precondition);
             }

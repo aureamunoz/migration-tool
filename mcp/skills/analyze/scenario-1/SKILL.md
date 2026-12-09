@@ -58,7 +58,8 @@ Pass `report_type` only when the user gave it.
    matchesPerFileType: java=69, pom=10, properties=8
    ```
    - `status`: `FOUND` when at least one match was found, `NO_MATCHES` otherwise, `PRECONDITION_FAILED` when the
-     project does not meet the precondition of the plan
+     project does not meet the precondition of the plan, `PRECONDITION_ERROR` when the precondition cannot be
+     evaluated (e.g. a clause that no scanner supports)
    - `plan`, `precondition`: only with a plan
    - `summary`: one-line summary of the analysis
    - `outputPath`: absolute paths of all the files **already saved by the server**, separated by `, `: the JSON file
@@ -74,5 +75,8 @@ Pass `report_type` only when the user gave it.
      and suggest checking that `project_path` points to the root of the application.
    - `PRECONDITION_FAILED`: the queries of the plan were not run (the report files are saved anyway). Stop and tell
      the user that the application does not meet the precondition of the plan, with the `summary` field.
+   - `PRECONDITION_ERROR`: the precondition of the plan cannot be evaluated, so the queries were not run. This says
+     nothing about the application: do not conclude that it does not meet the precondition. Stop and tell the user
+     that the plan must be fixed, with the `summary` field.
    - The call fails (e.g. `Access denied`, plan file not found or invalid, a report file cannot be written): stop and report the error message to the
      user as is.

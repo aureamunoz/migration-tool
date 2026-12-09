@@ -1011,18 +1011,20 @@ public class McpToolsTest {
         assertEquals(1, report.getInteger("invalidQueries"));
         assertTrue(report.getJsonArray("queries").getJsonObject(1).getInteger("count") > 0);
 
-        // In a precondition: not met, with the reason
+        // In a precondition: it cannot be evaluated, which is not "not met". The queries are not run, with the reason
         Path precondition = Files.writeString(planDir.resolve("precondition.yml"), """
                 precondition: find application.packaging AND find all java.class
                 queries:
                   - {id: java-classes, query: find all java.class}
                 """);
         report = analyzeToJson(tempDir, precondition);
-        assertEquals("PRECONDITION_FAILED", report.getString("status"));
+        assertEquals("PRECONDITION_ERROR", report.getString("status"));
+        assertFalse(report.getJsonObject("precondition").getBoolean("matched"));
         assertEquals("no scanner supports the clause application.packaging (find)",
                 report.getJsonObject("precondition").getString("error"));
-        assertTrue(report.getString("summary").endsWith(
-                "(no scanner supports the clause application.packaging (find))"), report.toString());
+        assertTrue(report.getString("summary").startsWith("Precondition cannot be evaluated in project '" + tempDir
+                + "': no scanner supports the clause application.packaging (find). "), report.toString());
+        assertEquals(0, report.getJsonArray("queries").size());
     }
 
     @Test
@@ -1091,5 +1093,38 @@ public class McpToolsTest {
                           - {id: java-classes, query: find all java.class}
                         """);
         assertEquals("PRECONDITION_FAILED", analyzeToJson(tempDir, planFile).getString("status"));
+    }
+
+    @Test
+    public void testPreconditionWithATypoIsAnError(@TempDir Path tempDir, @TempDir Path planDir) throws IOException {
+        // A Spring Boot project
+        createSampleProject(tempDir);
+        Files.writeString(tempDir.resolve("build.gradle"), """
+                plugins {
+                  id 'java'
+                  id 'org.springframework.boot' version '3.5.9'
+                }
+                """);
+        // Typo in the symbol: no scanner supports it. The project is Spring Boot: the status must not say "not met"
+        Path planFile = Files.writeString(planDir.resolve("plan.yml"), """
+                precondition: find application.framwork is 'spring-boot'
+                queries:
+                  - {id: java-classes, query: find all java.class}
+                """);
+        JsonObject report = analyzeToJson(tempDir, planFile);
+        assertEquals("PRECONDITION_ERROR", report.getString("status"), report.toString());
+        assertTrue(report.getJsonObject("precondition").getString("error").contains("application.framwork"),
+                report.toString());
+
+        // The response of the server, without return_json, tells it too
+        McpAssured.newConnectedStreamableClient().when()
+                .toolsCall("quarkit_analyze", Map.of("project_path", tempDir.toString(), "query", planFile.toString()),
+                        toolResponse -> {
+                            String text = toolResponse.firstContent().asText().text();
+                            assertTrue(text.startsWith("status: PRECONDITION_ERROR\n"), text);
+                            assertTrue(text.contains("\nprecondition: find application.framwork is 'spring-boot' (error)\n"),
+                                    text);
+                        })
+                .thenAssertResults();
     }
 }

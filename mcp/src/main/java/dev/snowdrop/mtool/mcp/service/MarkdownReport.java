@@ -116,7 +116,9 @@ public class MarkdownReport implements ReportGenerator {
 
         JsonNode precondition = report.path("precondition");
         String preconditionText = precondition.isObject()
-                ? precondition.path("query").asText() + (precondition.path("matched").asBoolean() ? " (matched)" : " (not met)")
+                ? precondition.path("query").asText() + (precondition.path("matched").asBoolean() ? " (matched)"
+                        : precondition.hasNonNull("error") ? " (error: " + precondition.path("error").asText() + ")"
+                                : " (not met)")
                 : null;
         return new report(report.path("summary").asText("null"), report.path("plan").asText(null), preconditionText,
                 perQuery, perFileType, unmatchedOrErrors, javaFiles,
