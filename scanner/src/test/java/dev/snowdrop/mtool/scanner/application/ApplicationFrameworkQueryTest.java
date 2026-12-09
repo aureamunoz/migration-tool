@@ -293,15 +293,20 @@ class ApplicationFrameworkQueryTest {
     }
 
     @Test
-    void gradlePluginWithApplyFalseIsNotUsed() throws IOException {
-        // Root project of a multi-project build: the plugin is declared, not applied
+    void gradlePluginWithApplyFalseIsDetected() throws IOException {
+        // Root project of a multi-project build: the plugin is declared here and applied by the sub-projects, which are
+        // not read. The plugin is detected, and its declaration says "apply false"
         write("build.gradle", """
                 plugins {
                   id 'java'
                   id 'org.springframework.boot' version '3.5.0' apply false
                 }
                 """);
-        assertEquals(List.of(), query(FRAMEWORK));
+        String declaration = "plugin (apply false) org.springframework.boot:3.5.0";
+        assertEquals(List.of(
+                "spring-boot:3.5.0 | build.gradle:3 | " + declaration,
+                "spring:unknown | build.gradle:3 | via spring-boot (" + declaration + ")"),
+                query(FRAMEWORK_VERSION));
     }
 
     @Test

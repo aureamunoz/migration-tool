@@ -76,9 +76,9 @@ final class GradleBuildFiles {
         Map<Path, List<String>> contents = new HashMap<>();
         for (Path file : files) {
             try {
-                List<String> lines = Files.readAllLines(file);
+                List<String> lines = stripComments(Files.readAllLines(file));
                 contents.put(file, lines);
-                lines.forEach(line -> definition(stripComment(line)).ifPresent(d -> properties.putIfAbsent(d[0], d[1])));
+                lines.forEach(line -> definition(line).ifPresent(d -> properties.putIfAbsent(d[0], d[1])));
             } catch (IOException e) {
                 logger.warnf("Cannot read the build file %s: %s", file, e.getMessage());
             }
@@ -88,7 +88,7 @@ final class GradleBuildFiles {
             String name = projectDir.relativize(file).toString();
             List<String> lines = contents.getOrDefault(file, List.of());
             for (int i = 0; i < lines.size(); i++) {
-                result.add(new Line(resolve(stripComment(lines.get(i)), properties), name, name + ":" + (i + 1)));
+                result.add(new Line(resolve(lines.get(i), properties), name, name + ":" + (i + 1)));
             }
         }
         return result;
@@ -126,14 +126,48 @@ final class GradleBuildFiles {
         return m.find() ? Optional.of(new String[] { m.group(1), m.group(2) }) : Optional.empty();
     }
 
-    private static String stripComment(String line) {
-        String trimmed = line.trim();
-        if (trimmed.startsWith("//") || trimmed.startsWith("*") || trimmed.startsWith("/*")) {
-            return "";
+    /**
+     * The lines without their comments: {@code // ...} until the end of the line, and {@code /* ... *}{@code /} which
+     * may span several lines. The comment markers inside a string are kept (e.g. {@code "https://..."}). A line keeps
+     * its number: a line which is only a comment becomes empty.
+     */
+    static List<String> stripComments(List<String> lines) {
+        List<String> result = new ArrayList<>(lines.size());
+        boolean inBlockComment = false;
+        for (String line : lines) {
+            StringBuilder code = new StringBuilder();
+            char quote = 0; // the quote of the string being read, 0 outside a string
+            for (int i = 0; i < line.length(); i++) {
+                char c = line.charAt(i);
+                char next = i + 1 < line.length() ? line.charAt(i + 1) : 0;
+                if (inBlockComment) {
+                    if (c == '*' && next == '/') {
+                        inBlockComment = false;
+                        i++;
+                    }
+                } else if (quote != 0) {
+                    code.append(c);
+                    if (c == '\\' && next != 0) {
+                        code.append(next);
+                        i++;
+                    } else if (c == quote) {
+                        quote = 0;
+                    }
+                } else if (c == '/' && next == '/') {
+                    break;
+                } else if (c == '/' && next == '*') {
+                    inBlockComment = true;
+                    i++;
+                } else {
+                    if (c == '\'' || c == '"') {
+                        quote = c;
+                    }
+                    code.append(c);
+                }
+            }
+            result.add(code.toString());
         }
-        // A comment at the end of a line, but not the // of a URL in a string (e.g. "https://...")
-        int comment = line.indexOf(" //");
-        return comment < 0 ? line : line.substring(0, comment);
+        return result;
     }
 
     private static Map<String, String> gradleProperties(Path file) {

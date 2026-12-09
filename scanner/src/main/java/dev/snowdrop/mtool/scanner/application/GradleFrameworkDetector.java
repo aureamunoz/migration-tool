@@ -62,6 +62,10 @@ public final class GradleFrameworkDetector {
     // id 'x' version 'v' | id "x" version "v" | id("x") version "v" | id("x").version("v")
     private static final Pattern PLUGIN_ID = Pattern.compile(
             "\\bid\\s*\\(?\\s*['\"]([^'\"]+)['\"]\\s*\\)?(?:\\s*\\.?\\s*version\\s*\\(?\\s*['\"]([^'\"]+)['\"])?");
+    // id 'x' version 'v' apply false: the plugin is declared, not applied to this project. In the root project of a
+    // multi-project build, the sub-projects apply it: as the sub-projects are not read yet, the plugin is detected, and
+    // its declaration says "apply false"
+    private static final Pattern APPLY_FALSE = Pattern.compile("\\bapply\\s*\\(?\\s*false\\b");
     // apply plugin: 'x' | apply(plugin = "x")
     private static final Pattern APPLY_PLUGIN = Pattern.compile(
             "\\bapply\\s*\\(?\\s*plugin\\s*[:=]\\s*['\"]([^'\"]+)['\"]");
@@ -161,7 +165,8 @@ public final class GradleFrameworkDetector {
 
         Matcher plugin = PLUGIN_ID.matcher(resolved);
         if (plugin.find()) {
-            plugins.add(new Declaration("plugin", plugin.group(1), resolvedOrNull(plugin.group(2)), location));
+            String kind = APPLY_FALSE.matcher(resolved).find() ? "plugin (apply false)" : "plugin";
+            plugins.add(new Declaration(kind, plugin.group(1), resolvedOrNull(plugin.group(2)), location));
             return;
         }
         Matcher apply = APPLY_PLUGIN.matcher(resolved);
