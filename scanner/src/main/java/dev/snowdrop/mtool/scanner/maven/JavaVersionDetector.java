@@ -20,9 +20,10 @@ import org.codehaus.plexus.util.xml.Xpp3Dom;
  * <a href="https://maven.apache.org/plugins/maven-compiler-plugin/">maven-compiler-plugin</a>. The first value found
  * wins:
  * <ol>
- * <li>the property {@code maven.compiler.release}: it takes precedence over source/target</li>
- * <li>the {@code <configuration>} of the maven-compiler-plugin: {@code <release>}, then {@code <source>},
- * {@code <target>} (in {@code <plugins>}, then {@code <pluginManagement>})</li>
+ * <li>the {@code <release>} of the {@code <configuration>} of the maven-compiler-plugin (in {@code <plugins>}, then
+ * {@code <pluginManagement>}): a parameter set in the configuration overrides its property</li>
+ * <li>the property {@code maven.compiler.release}: the release takes precedence over source/target</li>
+ * <li>the {@code <source>}, then {@code <target>} of the configuration of the maven-compiler-plugin</li>
  * <li>the properties {@code maven.compiler.source}, then {@code maven.compiler.target}</li>
  * <li>otherwise: not set, the default of the maven-compiler-plugin</li>
  * </ol>
@@ -71,8 +72,8 @@ public class JavaVersionDetector {
      * The Java level of the project: its version is null when the project does not declare it.
      */
     public JavaVersion detect() {
-        return property(RELEASE)
-                .or(() -> compilerPlugin("release"))
+        return compilerPlugin("release")
+                .or(() -> property(RELEASE))
                 .or(() -> compilerPlugin("source"))
                 .or(() -> compilerPlugin("target"))
                 .or(() -> property(SOURCE))
