@@ -291,4 +291,37 @@ class ApplicationFrameworkQueryTest {
         assertEquals("application",
                 new ScannerSpiRegistry().resolveScannerForQuery(config, FRAMEWORK_VERSION).getScannerType());
     }
+
+    @Test
+    void gradlePluginWithApplyFalseIsNotUsed() throws IOException {
+        // Root project of a multi-project build: the plugin is declared, not applied
+        write("build.gradle", """
+                plugins {
+                  id 'java'
+                  id 'org.springframework.boot' version '3.5.0' apply false
+                }
+                """);
+        assertEquals(List.of(), query(FRAMEWORK));
+    }
+
+    @Test
+    void gradleBlockCommentIsIgnored() throws IOException {
+        write("build.gradle", """
+                plugins {
+                  id 'java'
+                /*
+                  id 'org.springframework.boot' version '3.5.0'
+                */
+                }
+                """);
+        assertEquals(List.of(), query(FRAMEWORK));
+    }
+
+    @Test
+    void gradleCommentAfterATabIsIgnored() throws IOException {
+        write("build.gradle", "plugins {\n  id 'java'\n}\ndependencies {\n"
+                + "  implementation 'io.quarkus:quarkus-rest:3.20.0'\t// was 'org.springframework.boot:spring-boot-starter-web:3.5.0'\n"
+                + "}\n");
+        assertEquals(List.of("quarkus | build.gradle:5 | dependency io.quarkus:quarkus-rest:3.20.0"), query(FRAMEWORK));
+    }
 }

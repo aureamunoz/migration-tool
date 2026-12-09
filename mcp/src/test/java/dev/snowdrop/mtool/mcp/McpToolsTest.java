@@ -1072,4 +1072,24 @@ public class McpToolsTest {
         assertTrue(markdown.contains("\n- @Deprecated: 2\n"), markdown);
         assertTrue(markdown.contains("\n- server.port=8081\n"), markdown);
     }
+
+    @Test
+    public void testPreconditionWithAndAndOr(@TempDir Path tempDir, @TempDir Path planDir) throws IOException {
+        // A Gradle Quarkus project with Java classes
+        createSampleProject(tempDir);
+        Files.writeString(tempDir.resolve("build.gradle"), """
+                plugins {
+                  id 'java'
+                  id 'io.quarkus' version '3.20.0'
+                }
+                """);
+        // (spring-boot AND java.class) OR Maven: false for this project, only the java.class clause has matches
+        Path planFile = Files.writeString(planDir.resolve("plan.yml"),
+                """
+                        precondition: find application.framework is 'spring-boot' AND find all java.class OR find application.buildtool is 'Maven'
+                        queries:
+                          - {id: java-classes, query: find all java.class}
+                        """);
+        assertEquals("PRECONDITION_FAILED", analyzeToJson(tempDir, planFile).getString("status"));
+    }
 }

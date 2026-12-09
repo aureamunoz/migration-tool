@@ -184,4 +184,25 @@ class PlanLoaderTest {
                 """));
         assertEquals("not a query !", plan.queries().get(0).query());
     }
+
+    @Test
+    void preconditionWithLowercaseOperatorIsRejected() throws IOException {
+        // 'and' is not an operator: the parser must not drop the end of the precondition
+        Path plan = write("plan.yml", """
+                precondition: find application.framework is 'spring-boot' and find all java.class
+                queries:
+                  - {id: java-classes, query: find all java.class}
+                """);
+        assertThrows(IllegalArgumentException.class, () -> PlanLoader.load(plan));
+    }
+
+    @Test
+    void preconditionWithTrailingTextIsRejected() throws IOException {
+        Path plan = write("plan.yml", """
+                precondition: find all java.class garbage here
+                queries:
+                  - {id: java-classes, query: find all java.class}
+                """);
+        assertThrows(IllegalArgumentException.class, () -> PlanLoader.load(plan));
+    }
 }

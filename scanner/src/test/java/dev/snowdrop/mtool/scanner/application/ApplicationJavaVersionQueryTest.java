@@ -361,4 +361,38 @@ class ApplicationJavaVersionQueryTest {
         assertEquals("17", JavaVersion.normalize(" 17 "));
         assertNull(JavaVersion.normalize(null));
     }
+
+    @Test
+    void mavenCompilerPluginReleaseOverridesTheProperty() throws IOException {
+        // The parent sets maven.compiler.release=${java.version}=17, the <release> of the plugin wins
+        write("pom.xml", """
+                <?xml version="1.0" encoding="UTF-8"?>
+                <project xmlns="http://maven.apache.org/POM/4.0.0">
+                  <modelVersion>4.0.0</modelVersion>
+                  <parent>
+                    <groupId>org.springframework.boot</groupId>
+                    <artifactId>spring-boot-starter-parent</artifactId>
+                    <version>3.5.3</version>
+                    <relativePath/>
+                  </parent>
+                  <groupId>com.todo</groupId>
+                  <artifactId>app</artifactId>
+                  <version>0.0.1-SNAPSHOT</version>
+                  <build>
+                    <plugins>
+                      <plugin>
+                        <groupId>org.apache.maven.plugins</groupId>
+                        <artifactId>maven-compiler-plugin</artifactId>
+                        <configuration>
+                          <release>21</release>
+                        </configuration>
+                      </plugin>
+                    </plugins>
+                  </build>
+                </project>
+                """);
+        List<String> results = query(JAVA_VERSION);
+        assertEquals(1, results.size(), results.toString());
+        assertTrue(results.get(0).startsWith("21 | pom.xml:"), results.toString());
+    }
 }
