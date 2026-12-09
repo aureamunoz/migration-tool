@@ -142,6 +142,20 @@ public interface QueryListener extends ParseTreeListener {
     void exitSymbol(QueryParser.SymbolContext ctx);
 
     /**
+     * Enter a parse tree produced by {@link QueryParser#symbolPart}.
+     *
+     * @param ctx the parse tree
+     */
+    void enterSymbolPart(QueryParser.SymbolPartContext ctx);
+
+    /**
+     * Exit a parse tree produced by {@link QueryParser#symbolPart}.
+     *
+     * @param ctx the parse tree
+     */
+    void exitSymbolPart(QueryParser.SymbolPartContext ctx);
+
+    /**
      * Enter a parse tree produced by {@link QueryParser#keyValuePair}.
      *
      * @param ctx the parse tree

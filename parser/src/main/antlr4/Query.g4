@@ -11,7 +11,8 @@ package dev.snowdrop.mtool.parser.antlr;
 // pom.dependency is (groupId='io.quarkus', artifactId='quarkus-rest', version='3.16.2') AND java.annotation is '@SpringBootApplication'
 // find pom.framework.version is 'spring-boot'
 
-searchQuery: operation;
+// EOF: the whole query must be parsed, the text after a valid clause is a syntax error (e.g. a lowercase 'and')
+searchQuery: operation EOF;
 operation
     : operation AND operation #AndOperation
     | operation OR operation #OrOperation
@@ -31,10 +32,12 @@ valueOrPairs: value | LPAREN keyValuePair (COMMA keyValuePair)* RPAREN;
 // application: the facts about the whole application, whatever its build file, e.g. application.buildtool
 fileType: 'JAVA' | 'java' | 'POM' | 'pom' | 'APPLICATION' | 'application' | 'TEXT' | 'text' | 'PROPERTY' | 'property' | 'PROPERTIES' | 'properties' | 'YAML' | 'yaml' | 'JSON' | 'json';
 // A symbol can have several parts separated by a dot, e.g. pom.framework.version: its text is then "framework.version"
-symbol: ID (DOT ID)*;
+symbol: symbolPart (DOT symbolPart)*;
+// The keywords of the fileTypes are also valid names, e.g. application.java.version
+symbolPart: ID | fileType;
 keyValuePair: key EQUALS value;
 key: QUOTED_STRING | ID;
-value: QUOTED_STRING | ID;
+value: QUOTED_STRING | ID | fileType;
 
 // LEXER vocabulary of the language
 FIND:  'FIND' | 'find'; // Added explicit support for your action verb

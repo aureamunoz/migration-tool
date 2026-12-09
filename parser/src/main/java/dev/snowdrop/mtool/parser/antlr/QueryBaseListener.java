@@ -219,6 +219,28 @@ public class QueryBaseListener implements QueryListener {
      * </p>
      */
     @Override
+    public void enterSymbolPart(QueryParser.SymbolPartContext ctx) {
+    }
+
+    /**
+     * {@inheritDoc}
+     *
+     * <p>
+     * The default implementation does nothing.
+     * </p>
+     */
+    @Override
+    public void exitSymbolPart(QueryParser.SymbolPartContext ctx) {
+    }
+
+    /**
+     * {@inheritDoc}
+     *
+     * <p>
+     * The default implementation does nothing.
+     * </p>
+     */
+    @Override
     public void enterKeyValuePair(QueryParser.KeyValuePairContext ctx) {
     }
 

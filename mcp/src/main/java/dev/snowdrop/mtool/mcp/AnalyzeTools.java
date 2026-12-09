@@ -5,6 +5,7 @@ import java.nio.file.Files;
 import java.nio.file.Path;
 import java.nio.file.Paths;
 import java.util.ArrayList;
+import java.util.HashMap;
 import java.util.Collections;
 import java.util.LinkedHashMap;
 import java.util.LinkedHashSet;
@@ -401,11 +402,18 @@ public class AnalyzeTools {
 
     /**
      * Query of a plan, written with the query language. The clauses of a query combined with OR or AND are all run:
-     * their matches are aggregated (inventory of the project, no rule to match).
+     * their matches are aggregated (inventory of the project, no rule to match). A query with a syntax error is
+     * invalid: the parser must not ignore a part of it (e.g. the text after a lowercase {@code and}).
      */
     private static ParsedQuery parsePlanQuery(PlanQuery planQuery) {
         String text = planQuery.query().trim();
-        List<Query> clauses = clauses(QueryUtils.parseAndVisit(text));
+        List<Query> clauses;
+        try {
+            clauses = clauses(QueryUtils.parseStrict(text).visitor());
+        } catch (IllegalArgumentException e) {
+            LOG.debugf("Invalid query '%s' of the plan: %s", planQuery.id(), e.getMessage());
+            clauses = List.of();
+        }
         return clauses.isEmpty()
                 ? new ParsedQuery(planQuery.id(), text, planQuery.description(), planQuery.scanner(), List.of(),
                         "query cannot be parsed with the query language, e.g. 'find all java.class'")
@@ -481,20 +489,27 @@ public class AnalyzeTools {
     }
 
     /**
-     * Runs the precondition: matched when one of its clauses has matches, or when all of them have matches for clauses
-     * combined with AND only (same rule as the preconditions of the rules).
+     * Runs the precondition: each clause is matched when it has matches, and the clauses are combined with AND and OR
+     * as written ({@code A AND B OR C} is {@code (A AND B) OR C}).
      */
     private PreconditionReport precondition(Config cfg, ScannerSpiRegistry registry, String query) {
-        QueryVisitor visitor = QueryUtils.parseAndVisit(query);
-        boolean all = visitor.getSimpleQueries().isEmpty() && visitor.getOrQueries().isEmpty()
-                && !visitor.getAndQueries().isEmpty();
-        ClauseResults results = run(cfg, registry, clauses(visitor), null);
+        QueryUtils.StrictQuery parsed;
+        try {
+            // The plan loader has already checked the syntax of the precondition
+            parsed = QueryUtils.parseStrict(query);
+        } catch (IllegalArgumentException e) {
+            return new PreconditionReport(query, null, false, 0, List.of(), e.getMessage());
+        }
+        List<Query> clauses = clauses(parsed.visitor());
+        ClauseResults results = run(cfg, registry, clauses, null);
         if (results.error() != null) {
             return new PreconditionReport(query, results.scanner(), false, 0, List.of(), results.error());
         }
-        boolean matched = all
-                ? results.clauseCounts().stream().allMatch(c -> c > 0)
-                : results.clauseCounts().stream().anyMatch(c -> c > 0);
+        Map<Query, Integer> counts = new HashMap<>();
+        for (int i = 0; i < clauses.size(); i++) {
+            counts.put(clauses.get(i), results.clauseCounts().get(i));
+        }
+        boolean matched = parsed.expression().evaluate(q -> counts.getOrDefault(q, 0) > 0);
         return new PreconditionReport(query, results.scanner(), matched, results.matches().size(), results.matches(),
                 null);
     }

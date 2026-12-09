@@ -149,9 +149,17 @@ public final class PlanLoader {
         }
     }
 
+    /**
+     * {@code true} when the whole query is parsed without syntax error: a part of the query must not be ignored, e.g.
+     * the text after a lowercase {@code and}.
+     */
     private static boolean isParsable(String query) {
-        QueryVisitor visitor = QueryUtils.parseAndVisit(query.trim());
-        return !visitor.getSimpleQueries().isEmpty() || !visitor.getOrQueries().isEmpty()
-                || !visitor.getAndQueries().isEmpty();
+        try {
+            QueryVisitor visitor = QueryUtils.parseStrict(query.trim()).visitor();
+            return !visitor.getSimpleQueries().isEmpty() || !visitor.getOrQueries().isEmpty()
+                    || !visitor.getAndQueries().isEmpty();
+        } catch (IllegalArgumentException e) {
+            return false;
+        }
     }
 }

@@ -88,6 +88,14 @@ public interface QueryVisitor<T> extends ParseTreeVisitor<T> {
     T visitSymbol(QueryParser.SymbolContext ctx);
 
     /**
+     * Visit a parse tree produced by {@link QueryParser#symbolPart}.
+     *
+     * @param ctx the parse tree
+     * @return the visitor result
+     */
+    T visitSymbolPart(QueryParser.SymbolPartContext ctx);
+
+    /**
      * Visit a parse tree produced by {@link QueryParser#keyValuePair}.
      *
      * @param ctx the parse tree
