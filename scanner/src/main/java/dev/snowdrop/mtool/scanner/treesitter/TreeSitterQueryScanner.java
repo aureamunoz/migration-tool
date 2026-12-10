@@ -37,10 +37,11 @@ public class TreeSitterQueryScanner implements QueryScanner {
             (annotation) @annotation_name
             """;
 
+    // The whole declaration is captured, to see a wildcard import. The result shows only its scoped_identifier.
     private static final String JAVA_ALL_IMPORT_QUERY = """
             (import_declaration
-               (scoped_identifier) @package_imported
-             )
+               (scoped_identifier)
+             ) @import_declaration
             """;
 
     private static final String JAVA_ALL_CLASS_QUERY = "(class_declaration name: (identifier) @class_name)";
@@ -142,6 +143,7 @@ public class TreeSitterQueryScanner implements QueryScanner {
     private List<Result> scanSourceFiles(Config config, Query query, String treeSitterQuery, String globPattern,
             Language language) {
         List<Result> matches = new ArrayList<>();
+        ValueFilter filter = ValueFilter.of(query);
         List<Path> sourceFiles = findFiles(Paths.get(config.appPath()), globPattern);
         try (TreeSitter ts = TreeSitter.create();
                 TreeSitterParser parser = ts.newParser(language);
@@ -151,7 +153,9 @@ public class TreeSitterQueryScanner implements QueryScanner {
                 String source = Files.readString(javaFile);
 
                 try (TreeSitterTree tree = parser.parseString(source)) {
-                    List<TreeSitterQueryResult> results = tsQuery.exec(tree.rootNode(), source);
+                    List<TreeSitterQueryResult> results = tsQuery.exec(tree.rootNode(), source).stream()
+                            .filter(result -> filter.accepts(result.node(), source))
+                            .toList();
                     if ("annotation".equals(query.symbol())) {
                         matches.addAll(generateAnnotationMatches(results, query, source, config.appPath(), javaFile));
                     } else {
@@ -296,13 +300,14 @@ public class TreeSitterQueryScanner implements QueryScanner {
             String appPath, Path filePath) {
         List<Result> matches = new ArrayList<>();
         for (TreeSitterQueryResult result : results) {
-            int startByte = result.node().startByte();
-            int endByte = result.node().endByte();
+            TreeSitterNode node = "import".equals(query.symbol()) ? ValueFilter.importedName(result.node()) : result.node();
+            int startByte = node.startByte();
+            int endByte = node.endByte();
 
             String snippet = new String(sourceBytes, startByte, (endByte - startByte), StandardCharsets.UTF_8);
 
             String relativePath = Paths.get(appPath).relativize(filePath).toString();
-            String formatted = formatResult(relativePath, result.node(), snippet);
+            String formatted = formatResult(relativePath, node, snippet);
             matches.add(new Result(
                     query.fileType() + "-" + query.symbol(),
                     SCANNER_TYPE,

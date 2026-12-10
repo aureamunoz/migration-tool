@@ -70,9 +70,9 @@ class TreeSitterQueryScannerTest {
     }
 
     @Test
-    @Disabled
     void scanJavaClass_findsByName() throws IOException {
-        Path srcDir = tempDir.resolve("src/main/java");
+        // The Java glob needs a package directory under src/main/java
+        Path srcDir = tempDir.resolve("src/main/java/com/example");
         Files.createDirectories(srcDir);
         Files.writeString(srcDir.resolve("TaskController.java"), """
                 package com.example;
