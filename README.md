@@ -234,6 +234,30 @@ mtool scan ./applications/spring-boot-todo-app "find pom.framework.version"
 
 The version is `unknown` when it cannot be found, e.g. offline when the parent or BOM is not in the local Maven repository.
 
+#### Java queries with a value (tree-sitter)
+
+The tree-sitter scanner returns every Java class, interface, annotation or import with `find all`.
+With a value, it returns only the matching ones, with or without `find`:
+
+| Query | Matches |
+|-------|---------|
+| `find java.annotation is 'RestController'` | the annotations with this simple name, whatever their package. A leading `@` is ignored. |
+| `find java.annotation is 'jakarta.persistence.Entity'` | the `@Entity` of a file which imports `jakarta.persistence.Entity` or `jakarta.persistence.*`, or which writes `@jakarta.persistence.Entity`. So `javax.persistence.Entity` does not match. |
+| `find java.import is 'org.springframework.kafka.annotation.KafkaListener'` | this import, and the wildcard import of its package (`org.springframework.kafka.annotation.*`). |
+| `find java.import is 'org.springframework.kafka.*'` | every import of `org.springframework.kafka` **and of its subpackages**, static imports included. Unlike Java, `.*` includes the subpackages. `org.springframework.kafkaesque` does not match. |
+| `find java.class is 'SecurityConfig'` | the classes with this simple name. |
+| `find java.interface is 'com.example.repo.TaskRepository'` | the interfaces with this name, in the package `com.example.repo`. |
+
+Limits:
+- The value is compared with the name written in the code, not with a resolved type.
+  An annotation of the same package as the file, used without import, is not found by its FQN.
+- `java.class` and `java.interface` match the declared types only, not `extends` or `implements`.
+- A query with neither `all` nor a value (`find java.annotation`) is not supported by tree-sitter.
+
+```shell
+mtool scan ./applications/spring-boot-todo-app "find java.annotation is 'org.springframework.stereotype.Controller'" --scanner treesitter
+```
+
 You can also combine queries in a YAML plan file:
 ```shell
 mtool scan <appPath> --plan <planPath>/java-app.yml --scanner treesitter

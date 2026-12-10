@@ -130,7 +130,7 @@ Analyze the source to discover the java classes, annotations, properties, etc fi
 
 | Parameter | Required | Default | Description |
 |---|---|---|---|
-| `query` | yes | | Queries to perform, separated by `;`. Each query has 3 parts: `<fileType> <symbol> <operation>`. Example: `java class all;java annotation all;pom dependency all;properties all` |
+| `query` | yes | | Queries to perform, separated by `;`. Each query has 3 parts: `<fileType> <symbol> <operation>`. Example: `java class all;java annotation all;pom dependency all;properties all`. A Java query can also filter by value, e.g. `find java.annotation is 'jakarta.persistence.Entity'` or `find java.import is 'org.springframework.kafka.*'`: see [Java queries with a value](../README.md#java-queries-with-a-value-tree-sitter). |
 | `project_path` | no | `.` | Project path |
 
 The tool access is restricted to the allowed directories (see [Filesystem access guardrail](#filesystem-access-guardrail)).

@@ -65,6 +65,12 @@ The plan runs its queries only when the application meets its precondition: Spri
 is run, but the report is saved. Each query of the report has the `id` of the plan query and the scanner which ran it
 (e.g. `frameworks` is run by the `maven` scanner and finds `spring-boot:3.5.3`).
 
+Some queries of the plan filter by value, e.g. `spring-rest-controllers`
+(`find java.annotation is 'org.springframework.web.bind.annotation.RestController'`) or `spring-data-imports`
+(`find java.import is 'org.springframework.data.*'`): they only return the matching annotations or imports.
+A FQN value also checks the imports of the file, and a `.*` value includes the subpackages.
+See [Java queries with a value](../../../README.md#java-queries-with-a-value-tree-sitter).
+
 **Note**: The report files are written by the MCP server process, so `output_path` must be a path that this process can write to, **within the allowed directories** (`QUARKIT_ALLOWED_DIRS`): the server rejects an `output_path` outside of them (`Access denied`), as it does for `project_path`. This applies to both scenarios, also with `return_json=true`.
 
 - JSON report only (`report_type: json`, the default):
