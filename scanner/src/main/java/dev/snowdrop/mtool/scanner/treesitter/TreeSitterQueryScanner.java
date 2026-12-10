@@ -79,20 +79,32 @@ public class TreeSitterQueryScanner implements QueryScanner {
         return SCANNER_TYPE;
     }
 
+    /**
+     * A query is supported when it asks for everything ({@code find all java.class}) or, for the Java symbols that can
+     * be filtered, when it has a value ({@code find java.annotation is 'RestController'}, with or without
+     * {@code find}). A query with neither {@code all} nor a value ({@code find java.annotation}) is ambiguous and not
+     * supported.
+     */
     @Override
     public boolean supports(Query query) {
-        if (!query.operation().contains("all")) {
-            return false;
-        }
-
         String fileType = query.fileType();
         String symbol = query.symbol();
 
-        return (fileType.equals("java") && (symbol.equals("annotation") || symbol.equals("class") || symbol.equals(
-                "import") || symbol.equals("interface")) ||
-                fileType.equals("pom") && symbol.equals("dependency") ||
-                fileType.equals("properties") && symbol.isEmpty() ||
-                fileType.equals("html") && symbol.isEmpty());
+        if (query.operation().contains("all")) {
+            return isJavaSymbol(fileType, symbol) ||
+                    fileType.equals("pom") && symbol.equals("dependency") ||
+                    fileType.equals("properties") && symbol.isEmpty() ||
+                    fileType.equals("html") && symbol.isEmpty();
+        }
+        return isJavaSymbol(fileType, symbol) && query.keyValues() != null && !query.keyValues().isEmpty();
+    }
+
+    /**
+     * The Java symbols scanned by this scanner, which can also be filtered by value.
+     */
+    private static boolean isJavaSymbol(String fileType, String symbol) {
+        return fileType.equals("java") && (symbol.equals("annotation") || symbol.equals("class")
+                || symbol.equals("import") || symbol.equals("interface"));
     }
 
     @Override
