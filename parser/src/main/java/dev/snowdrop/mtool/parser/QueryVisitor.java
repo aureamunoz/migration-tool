@@ -97,7 +97,7 @@ public class QueryVisitor extends QueryBaseVisitor<Set<Query>> {
             case "annotation" -> "name";
             case "dependency" -> "artifactId";
             case "property" -> "name";
-            case "class" -> "name";
+            case "class", "interface", "import" -> "name";
             case "method" -> "name";
             case "field" -> "name";
             case "framework", "framework.version", "buildtool" -> "name";
