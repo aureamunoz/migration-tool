@@ -827,6 +827,82 @@ public class McpToolsTest {
     }
 
     @Test
+    public void testValueQueriesOfTheJavaAppPlan(@TempDir Path tempDir) throws IOException {
+        // The plan shipped with the analyze skill, on a small Spring Boot project.
+        // Gradle: the Maven effective model cannot be built in the MCP test (aether LinkageError).
+        Files.writeString(tempDir.resolve("build.gradle"), """
+                plugins {
+                    id 'java'
+                    id 'org.springframework.boot' version '3.5.3'
+                }
+                """);
+        Path src = Files.createDirectories(tempDir.resolve("src/main/java/com/example"));
+        Files.writeString(src.resolve("TaskController.java"), """
+                package com.example;
+
+                import org.springframework.scheduling.annotation.Scheduled;
+                import org.springframework.web.bind.annotation.RestController;
+
+                @RestController
+                public class TaskController {
+
+                    @Scheduled(fixedRate = 1000)
+                    void tick() {
+                    }
+                }
+                """);
+        Files.writeString(src.resolve("Task.java"), """
+                package com.example;
+
+                import jakarta.persistence.*;
+
+                @Entity
+                public class Task {
+                }
+                """);
+        Files.writeString(src.resolve("LegacyTask.java"), """
+                package com.example;
+
+                import javax.persistence.Entity;
+
+                @Entity
+                public class LegacyTask {
+                }
+                """);
+        Files.writeString(src.resolve("TaskRepository.java"), """
+                package com.example;
+
+                import org.springframework.data.domain.Page;
+                import org.springframework.data.jpa.repository.JpaRepository;
+
+                public interface TaskRepository extends JpaRepository<Task, Long> {
+                }
+                """);
+        Path plan = Path.of("skills/analyze/plans/java-app-v2.yml");
+        assertTrue(Files.exists(plan), plan.toAbsolutePath().toString());
+
+        JsonObject report = analyzeToJson(tempDir, plan.toAbsolutePath());
+        assertTrue(report.getJsonObject("precondition").getBoolean("matched"), report.toString());
+
+        // Each query with a value runs on tree-sitter and returns only the matching results
+        Map<String, Integer> expected = Map.of(
+                "spring-rest-controllers", 1,
+                "jpa-entities", 2,
+                "spring-scheduled", 1,
+                "spring-data-imports", 2,
+                "spring-security-imports", 0);
+        JsonArray queries = report.getJsonArray("queries");
+        expected.forEach((id, count) -> {
+            JsonObject query = queries.stream().map(JsonObject.class::cast)
+                    .filter(q -> id.equals(q.getString("id"))).findFirst()
+                    .orElseThrow(() -> new AssertionError("no query " + id + " in " + report));
+            assertNull(query.getString("error"), query.toString());
+            assertEquals("treesitter", query.getString("scanner"), query.toString());
+            assertEquals(count, query.getInteger("count"), query.toString());
+        });
+    }
+
+    @Test
     public void testPlanPreconditionMatched(@TempDir Path tempDir, @TempDir Path planDir) throws IOException {
         createSampleProject(tempDir);
         Path planFile = Files.writeString(planDir.resolve("plan.yml"), """

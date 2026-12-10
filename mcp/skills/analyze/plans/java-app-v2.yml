@@ -29,6 +29,23 @@ queries:
     query: find all java.annotation
   - id: java-imports
     query: find all java.import
+  # Queries with a value (issue #472, F1): only the matching results are returned.
+  # A simple name matches every package, a FQN also checks the imports, a 'pkg.*' import includes the subpackages.
+  - id: spring-rest-controllers
+    description: Spring REST controllers
+    query: find java.annotation is 'org.springframework.web.bind.annotation.RestController'
+  - id: jpa-entities
+    description: JPA entities (jakarta or javax)
+    query: find java.annotation is 'jakarta.persistence.Entity' OR find java.annotation is 'javax.persistence.Entity'
+  - id: spring-scheduled
+    description: Methods scheduled with Spring
+    query: find java.annotation is 'org.springframework.scheduling.annotation.Scheduled'
+  - id: spring-data-imports
+    description: Imports of Spring Data (repositories, queries, paging)
+    query: find java.import is 'org.springframework.data.*'
+  - id: spring-security-imports
+    description: Imports of Spring Security
+    query: find java.import is 'org.springframework.security.*'
   - id: pom-dependencies
     query: find all pom.dependency
   - id: properties
