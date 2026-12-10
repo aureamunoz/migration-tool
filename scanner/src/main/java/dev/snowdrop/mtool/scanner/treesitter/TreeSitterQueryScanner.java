@@ -153,8 +153,11 @@ public class TreeSitterQueryScanner implements QueryScanner {
                 String source = Files.readString(javaFile);
 
                 try (TreeSitterTree tree = parser.parseString(source)) {
+                    ValueFilter.FileContext file = filter.needsFileContext()
+                            ? ValueFilter.FileContext.of(tree.rootNode(), source)
+                            : null;
                     List<TreeSitterQueryResult> results = tsQuery.exec(tree.rootNode(), source).stream()
-                            .filter(result -> filter.accepts(result.node(), source))
+                            .filter(result -> filter.accepts(result.node(), source, file))
                             .toList();
                     if ("annotation".equals(query.symbol())) {
                         matches.addAll(generateAnnotationMatches(results, query, source, config.appPath(), javaFile));
@@ -267,14 +270,14 @@ public class TreeSitterQueryScanner implements QueryScanner {
     }
 
     private AnnotationInfo parseAnnotationNode(TreeSitterNode node, String source, String filePath) {
-        String annotationName = "";
+        // The simple name, also for an annotation written with its FQN (a scoped_identifier)
+        String writtenName = ValueFilter.annotationName(node, source);
+        String annotationName = writtenName == null ? "" : ValueFilter.simpleName(writtenName);
         Map<String, String> arguments = new LinkedHashMap<>();
 
         for (int i = 0; i < node.namedChildCount(); i++) {
             TreeSitterNode child = node.namedChild(i);
-            if ("identifier".equals(child.type())) {
-                annotationName = child.text(source);
-            } else if ("annotation_argument_list".equals(child.type())) {
+            if ("annotation_argument_list".equals(child.type())) {
                 extractArguments(child, source, arguments);
             }
         }

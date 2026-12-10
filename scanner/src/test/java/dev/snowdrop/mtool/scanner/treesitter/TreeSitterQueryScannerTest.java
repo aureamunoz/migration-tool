@@ -1,10 +1,10 @@
 package dev.snowdrop.mtool.scanner.treesitter;
 
+import dev.snowdrop.mtool.model.analyze.AnnotationInfo;
 import dev.snowdrop.mtool.model.analyze.Config;
 import dev.snowdrop.mtool.model.analyze.Result;
 import dev.snowdrop.mtool.model.parser.Query;
 import org.junit.jupiter.api.BeforeEach;
-import org.junit.jupiter.api.Disabled;
 import org.junit.jupiter.api.Test;
 import org.junit.jupiter.api.io.TempDir;
 
@@ -39,9 +39,9 @@ class TreeSitterQueryScannerTest {
     }
 
     @Test
-    @Disabled
     void scanJavaAnnotation_findsByFqn() throws IOException {
-        Path srcDir = tempDir.resolve("src/main/java");
+        // The Java glob needs a package directory under src/main/java
+        Path srcDir = tempDir.resolve("src/main/java/com/example");
         Files.createDirectories(srcDir);
         Files.writeString(srcDir.resolve("Endpoint.java"), """
                 package com.example;
@@ -66,7 +66,7 @@ class TreeSitterQueryScannerTest {
 
         assertEquals(1, matches.size());
         assertEquals("treesitter", matches.get(0).scannerType());
-        assertTrue(matches.get(0).result().toString().contains("@Path"));
+        assertEquals("Path", ((AnnotationInfo) matches.get(0).result()).name());
     }
 
     @Test
