@@ -33,7 +33,7 @@ class ApplicationConfigTest {
     }
 
     @Test
-    @DisplayName("application.properties wins over application.yaml, profile files are ignored by get()")
+    @DisplayName("application.yaml wins over application.properties, profile files are ignored by get()")
     void precedence() throws IOException {
         write("application.yaml", "quarkus:\n  freemarker:\n    base-path: from-yaml\n");
         write("application.properties", "quarkus.freemarker.base-path=from-properties\n");
@@ -41,7 +41,7 @@ class ApplicationConfigTest {
 
         ApplicationConfig config = config();
 
-        assertThat(config.get("quarkus.freemarker.base-path")).hasValue("from-properties");
+        assertThat(config.get("quarkus.freemarker.base-path")).hasValue("from-yaml");
         assertThat(config.get("quarkus.freemarker.includes")).isEmpty();
     }
 

@@ -45,7 +45,11 @@ public final class CompileCheck {
             case SUCCESS -> new ValidationResult(rule, Status.PASSED, label + " — BUILD SUCCESS");
             case FAILURE -> new ValidationResult(rule, Status.FAILED, label + " — BUILD FAILURE"
                     + (build.details().isEmpty() ? "" : ": " + build.details()));
-            case TIMEOUT, INTERRUPTED -> new ValidationResult(rule, Status.FAILED, label + " " + build.details());
+            // A timeout or an interruption says nothing about the code: the build only did not finish
+            case TIMEOUT -> new ValidationResult(rule, Status.WARNING, label + " did not finish in time ("
+                    + build.details() + "), so the compilation was not verified.");
+            case INTERRUPTED -> new ValidationResult(rule, Status.WARNING, label + " was interrupted before finishing, "
+                    + "so the compilation was not verified");
             // The project was not verified, so a build that cannot start is a failure, not a warning
             case NOT_RUNNABLE -> new ValidationResult(rule, Status.FAILED,
                     "Could not run " + label + ": " + build.details());

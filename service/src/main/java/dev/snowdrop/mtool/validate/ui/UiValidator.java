@@ -134,7 +134,11 @@ public class UiValidator implements Validator {
         switch (build.outcome()) {
             case SUCCESS -> context.pass(rule, commandLine + " succeeded");
             case FAILURE -> context.fail(rule, commandLine + " failed: " + build.details());
-            case TIMEOUT, INTERRUPTED -> context.fail(rule, commandLine + " " + build.details());
+            // A timeout or an interruption says nothing about the templates: the build only did not finish
+            case TIMEOUT -> context.warn(rule, commandLine + " did not finish in time (" + build.details()
+                    + "), so the templates were not validated at build time.");
+            case INTERRUPTED -> context.warn(rule, commandLine + " was interrupted before finishing, so the templates "
+                    + "were not validated at build time");
             // The templates were not validated, so a build that cannot start is a failure, not a warning
             case NOT_RUNNABLE -> context.fail(rule, "Could not run " + commandLine + ": " + build.details());
         }

@@ -28,7 +28,6 @@ public final class ApplicationConfig {
     private static final Logger logger = Logger.getLogger(ApplicationConfig.class);
 
     private static final Pattern CONFIG_FILE = Pattern.compile("application(-[\\w.-]+)?\\.(properties|ya?ml)");
-    private static final String MAIN_PROPERTIES = "application.properties";
 
     /** Entries of each configuration file, by file. */
     private final Map<Path, Map<String, String>> files;
@@ -54,8 +53,8 @@ public final class ApplicationConfig {
     }
 
     /**
-     * Value of a key in the default profile: {@code application.properties} wins over
-     * {@code application.yaml}/{@code .yml}. Profile files are ignored.
+     * Value of a key in the default profile: {@code application.yaml}/{@code .yml} wins over
+     * {@code application.properties}. Profile files are ignored.
      */
     public Optional<String> get(String key) {
         Optional<String> yaml = Optional.empty();
@@ -65,7 +64,7 @@ public final class ApplicationConfig {
             if (value == null || value.isBlank() || name.startsWith("application-")) {
                 continue;
             }
-            if (name.equals(MAIN_PROPERTIES)) {
+            if (isYaml(name)) {
                 return Optional.of(value);
             }
             yaml = Optional.of(value);
@@ -114,5 +113,9 @@ public final class ApplicationConfig {
         } else if (node != null) {
             out.put(prefix, String.valueOf(node));
         }
+    }
+
+    private static boolean isYaml(String filename) {
+        return filename.endsWith(".yaml") || filename.endsWith(".yml");
     }
 }
