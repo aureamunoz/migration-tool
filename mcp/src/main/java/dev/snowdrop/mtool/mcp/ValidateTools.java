@@ -38,7 +38,7 @@ public class ValidateTools {
             @ToolArg(description = "Java parser to use: 'treesitter' (default) or 'javaparser'", defaultValue = "treesitter") String parser,
             @ToolArg(description = "UI migration type(s), required by the 'ui' validator: 'jsp-qute', 'thymeleaf-qute', 'freemarker-qute', "
                     + "'freemarker-quarkus', 'jsf-qute' or 'jsf-myfaces'. Use a comma-separated list when the project mixes view technologies "
-                    + "(e.g. 'thymeleaf-qute,jsp-qute'). When validator is 'all' the ui validator only runs if this is set", defaultValue = "") String uiMigrationType) {
+                    + "(e.g. 'thymeleaf-qute,jsp-qute'). When validator is 'all' the ui validator only runs if this is set", required = false) String uiMigrationType) {
 
         Path targetPath = Paths.get(target).toAbsolutePath();
         Path sourcePath = source == null || source.isBlank() ? null : Paths.get(source).toAbsolutePath();

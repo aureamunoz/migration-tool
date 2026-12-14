@@ -32,10 +32,14 @@ final class MyFacesChecks implements UiChecks {
     private static final Pattern SPRING_SCOPE = Pattern.compile(
             "@(SessionScope|RequestScope|ApplicationScope)\\b"
                     + "|org\\.springframework\\.web\\.context\\.annotation\\.(Session|Request|Application)Scope");
-    private static final Pattern FACES_CONTEXT_INJECTION = Pattern.compile("@Inject[^;{}]*?\\bFacesContext\\s+\\w+\\s*;");
     private static final Pattern SERIALIZABLE = Pattern.compile("implements\\s+[^{]*\\bSerializable\\b", Pattern.DOTALL);
     private static final Pattern MANAGED_BEAN = Pattern.compile("@(?:[\\w.]+\\.)?ManagedBean\\b");
-    private static final Pattern MANAGED_PROPERTY = Pattern.compile("@(?:[\\w.]+\\.)?ManagedProperty\\b");
+
+    private static final Pattern LEGACY_MANAGED_PROPERTY = Pattern
+            .compile("@(?:javax|jakarta)\\.faces\\.bean\\.ManagedProperty\\b");
+    private static final Pattern LEGACY_MANAGED_PROPERTY_IMPORT = Pattern
+            .compile("\\bimport\\s+(?:javax|jakarta)\\.faces\\.bean\\.(?:ManagedProperty|\\*)\\s*;");
+    private static final Pattern MANAGED_PROPERTY = Pattern.compile("@ManagedProperty\\b");
     private static final Pattern FACES_CONFIG_VERSION = Pattern.compile("<faces-config\\b[^>]*\\bversion\\s*=\\s*\"(\\d+)");
     private static final Pattern XML_COMMENT = Pattern.compile("<!--.*?-->", Pattern.DOTALL);
     private static final Pattern MANAGED_CONVERTER = managedPattern("@FacesConverter");
@@ -53,10 +57,6 @@ final class MyFacesChecks implements UiChecks {
                 "Spring scope annotations must be replaced by CDI scopes"),
                 source -> SPRING_SCOPE.matcher(source).find(),
                 "No Spring scope annotations found", "Spring scope annotations");
-        context.offendingJavaSources(context.rule("no_faces_context_injection",
-                "FacesContext must be obtained with FacesContext.getCurrentInstance(), not injected"),
-                source -> FACES_CONTEXT_INJECTION.matcher(source).find(),
-                "No FacesContext injection found", "FacesContext injected");
         checkManagedConvertersAndValidators(context);
         context.offendingJavaSources(context.rule("viewscoped_serializable", "@ViewScoped beans must implement Serializable"),
                 source -> source.contains("@ViewScoped") && !SERIALIZABLE.matcher(source).find(),
@@ -151,7 +151,10 @@ final class MyFacesChecks implements UiChecks {
         context.result(rule, problems.isEmpty(), passEvidence, failEvidence);
     }
 
-    /** @ManagedBean was removed in Jakarta Faces 4, so any remaining usage is an error. */
+    /**
+     * The managed bean facility (@ManagedBean, and @ManagedProperty from jakarta.faces.bean) was removed in
+     * Jakarta Faces 4. The CDI @ManagedProperty qualifier of jakarta.faces.annotation remains valid.
+     */
     private void checkCdiBeans(UiContext context) {
         ProjectFiles target = context.target();
         List<String> offenders = new ArrayList<>();
@@ -160,8 +163,9 @@ final class MyFacesChecks implements UiChecks {
             if (MANAGED_BEAN.matcher(source).find()) {
                 offenders.add(target.relative(file) + " (@ManagedBean must be replaced by @Named and a CDI scope)");
             }
-            if (MANAGED_PROPERTY.matcher(source).find()) {
-                offenders.add(target.relative(file) + " (@ManagedProperty must be replaced by @Inject)");
+            if (usesLegacyManagedProperty(source)) {
+                offenders.add(target.relative(file) + " (@ManagedProperty of jakarta.faces.bean must be replaced by "
+                        + "@Inject, or @Inject @ManagedProperty of jakarta.faces.annotation for an EL expression)");
             }
         }
         ValidationRule rule = context.rule("cdi_named_beans", "JSF managed beans must be converted to CDI beans");
@@ -210,6 +214,11 @@ final class MyFacesChecks implements UiChecks {
                 + " target files. "
                 + (sourceCount - targetCount) + " files missing.";
         context.result(rule, targetCount >= sourceCount, passEvidence, failEvidence);
+    }
+
+    private static boolean usesLegacyManagedProperty(String source) {
+        return LEGACY_MANAGED_PROPERTY.matcher(source).find()
+                || (LEGACY_MANAGED_PROPERTY_IMPORT.matcher(source).find() && MANAGED_PROPERTY.matcher(source).find());
     }
 
     private static Pattern managedPattern(String annotation) {

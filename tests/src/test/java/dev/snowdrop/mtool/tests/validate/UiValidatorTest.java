@@ -255,7 +255,6 @@ class UiValidatorTest {
         assertResult(report, "myfaces_dependency", Status.FAILED);
         assertResult(report, "web_xml_faces_servlet", Status.FAILED);
         assertResult(report, "no_spring_scope_annotations", Status.FAILED);
-        assertResult(report, "no_faces_context_injection", Status.FAILED);
         assertResult(report, "jakarta_faces_namespaces", Status.FAILED);
         assertResult(report, "faces_config_jakarta", Status.FAILED);
         assertResult(report, "cdi_named_beans", Status.FAILED);
@@ -856,6 +855,27 @@ class UiValidatorTest {
         assertEvidence(report, "no_spring_freemarker_properties", "application-dev.properties");
         assertThat(find(report, "no_spring_freemarker_properties").evidence())
                 .doesNotContain("application.properties");
+    }
+
+    @Test
+    @DisplayName("JSF to MyFaces: the CDI @ManagedProperty qualifier is valid, the managed bean one is not")
+    void managedPropertyFlavours() throws IOException {
+        write("pom.xml", pomWith("quarkus-rest"));
+        write("src/main/java/com/example/Cdi.java", "import jakarta.faces.annotation.ManagedProperty;\n"
+                + "@Named @RequestScoped public class Cdi { @Inject @ManagedProperty(\"#{param.id}\") String id; }");
+
+        assertResult(validator(UiMigrationType.JSF_MYFACES).validate(target), "cdi_named_beans", Status.PASSED);
+
+        write("src/main/java/com/example/Imported.java", "import jakarta.faces.bean.*;\n"
+                + "@Named public class Imported { @ManagedProperty(\"#{userService}\") UserService service; }");
+        write("src/main/java/com/example/Qualified.java",
+                "@Named public class Qualified { @javax.faces.bean.ManagedProperty(\"#{x}\") X x; }");
+
+        ValidationReport report = validator(UiMigrationType.JSF_MYFACES).validate(target);
+        assertResult(report, "cdi_named_beans", Status.FAILED);
+        assertEvidence(report, "cdi_named_beans", "Imported.java");
+        assertEvidence(report, "cdi_named_beans", "Qualified.java");
+        assertThat(find(report, "cdi_named_beans").evidence()).doesNotContain("Cdi.java");
     }
 
     // -- helpers --------------------------------------------------------

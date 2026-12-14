@@ -55,7 +55,7 @@ public final class ApplicationConfig {
 
     /**
      * Value of a key in the default profile: {@code application.properties} wins over
-     * {@code application.yaml}/{@code .yml}, as in Quarkus. Profile files are ignored.
+     * {@code application.yaml}/{@code .yml}. Profile files are ignored.
      */
     public Optional<String> get(String key) {
         Optional<String> yaml = Optional.empty();
