@@ -878,6 +878,39 @@ class UiValidatorTest {
         assertThat(find(report, "cdi_named_beans").evidence()).doesNotContain("Cdi.java");
     }
 
+    @Test
+    @DisplayName("Gradle: a multi-project build with only settings.gradle at the root is detected, with its sub-projects")
+    void gradleSettingsOnlyMultiProject() throws IOException {
+        write("settings.gradle", "rootProject.name = 'shop'\ninclude 'web'\n");
+        write("web/build.gradle", "dependencies {\n  implementation 'io.quarkus:quarkus-rest-qute'\n"
+                + "  implementation 'org.thymeleaf:thymeleaf:3.1.2.RELEASE'\n}\n");
+        writeExecutable("gradlew", "#!/bin/sh\necho \"$@\" > gradle-args.txt\nexit 0\n");
+
+        ValidationReport report = new UiValidator(UiMigrationType.THYMELEAF_QUTE, source, false).validate(target);
+
+        assertResult(report, "quarkus_rest_qute_dependency", Status.PASSED);
+        assertResult(report, "legacy_dependencies_removed", Status.FAILED);
+        assertEvidence(report, "legacy_dependencies_removed", "org.thymeleaf:thymeleaf");
+        assertResult(report, "quarkus_build", Status.PASSED);
+        assertThat(Files.readString(target.resolve("gradle-args.txt")).trim()).isEqualTo("clean build -x test");
+    }
+
+    @Test
+    @DisplayName("Gradle: commented-out dependencies are not declared dependencies")
+    void gradleCommentedDependencies() throws IOException {
+        write("build.gradle", "dependencies {\n"
+                + "  // implementation 'io.quarkus:quarkus-rest-qute'\n"
+                + "  /* implementation 'org.thymeleaf:thymeleaf'\n"
+                + "     implementation 'org.thymeleaf:thymeleaf-spring6' */\n"
+                + "  implementation 'io.quarkus:quarkus-rest' // not quarkus-rest-qute\n"
+                + "}\n");
+
+        ValidationReport report = validator(UiMigrationType.THYMELEAF_QUTE).validate(target);
+
+        assertResult(report, "quarkus_rest_qute_dependency", Status.FAILED);
+        assertResult(report, "legacy_dependencies_removed", Status.PASSED);
+    }
+
     // -- helpers --------------------------------------------------------
 
     private void assertNoResult(ValidationReport report, String ruleName) {

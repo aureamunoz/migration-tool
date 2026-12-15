@@ -3,7 +3,8 @@ package dev.snowdrop.mtool.validate;
 import dev.snowdrop.mtool.model.validate.ValidationResult;
 import dev.snowdrop.mtool.model.validate.ValidationResult.Status;
 import dev.snowdrop.mtool.model.validate.ValidationRule;
-import dev.snowdrop.mtool.project.build.BuildFile.BuildSystem;
+import dev.snowdrop.mtool.model.application.BuildTool;
+import dev.snowdrop.mtool.project.build.BuildFile;
 import dev.snowdrop.mtool.project.build.BuildRunner;
 
 import java.nio.file.Path;
@@ -24,21 +25,22 @@ public final class CompileCheck {
      * ({@code mvn compile} or {@code gradle compileJava}).
      */
     public static ValidationResult run(String description, Path projectPath) {
-        BuildSystem buildSystem = BuildSystem.detect(projectPath);
-        String name = buildSystem == BuildSystem.GRADLE ? "gradle compileJava" : "mvn compile";
+        boolean gradle = BuildFile.detect(projectPath).orElse(null) == BuildTool.Type.Gradle;
+        String name = gradle ? "gradle compileJava" : "mvn compile";
         return run(new ValidationRule(name, description), projectPath);
     }
 
     public static ValidationResult run(ValidationRule rule, Path projectPath) {
-        BuildSystem buildSystem = BuildSystem.detect(projectPath);
-        if (buildSystem == null) {
-            return new ValidationResult(rule, Status.FAILED,
-                    "Cannot compile — no build file found (pom.xml, build.gradle or build.gradle.kts)");
+        BuildTool.Type buildTool = BuildFile.detect(projectPath).orElse(null);
+        if (buildTool == null) {
+            return new ValidationResult(rule, Status.FAILED, "Cannot compile — no build file found "
+                    + "(pom.xml, build.gradle(.kts) or settings.gradle(.kts))");
         }
-        List<String> command = buildSystem == BuildSystem.MAVEN
+        boolean maven = buildTool == BuildTool.Type.Maven;
+        List<String> command = maven
                 ? BuildRunner.mavenCommand(projectPath, "compile")
                 : BuildRunner.gradleCommand(projectPath, "compileJava");
-        String label = buildSystem == BuildSystem.MAVEN ? "mvn compile" : "gradle compileJava";
+        String label = maven ? "mvn compile" : "gradle compileJava";
 
         BuildRunner.Result build = BuildRunner.run(projectPath, command);
         return switch (build.outcome()) {

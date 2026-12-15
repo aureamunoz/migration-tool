@@ -71,6 +71,19 @@ class CompileCheckTest {
         assertThat(result.evidence()).contains("no build file found");
     }
 
+    @Test
+    @DisplayName("Compile check: a Gradle multi-project build with only settings.gradle at the root is compiled with Gradle")
+    void compileCheckGradleSettingsOnly() throws IOException {
+        write(target, "settings.gradle", "include 'web'\n");
+        write(target, "web/build.gradle", "dependencies {}\n");
+        writeExecutable(target, "gradlew", "#!/bin/sh\nexit 0\n");
+
+        ValidationResult result = CompileCheck.run("Project compiles", target);
+
+        assertThat(result.rule().name()).isEqualTo("gradle compileJava");
+        assertThat(result.status()).isEqualTo(Status.PASSED);
+    }
+
     private static void write(Path root, String relativePath, String content) throws IOException {
         Path file = root.resolve(relativePath);
         Files.createDirectories(file.getParent());
