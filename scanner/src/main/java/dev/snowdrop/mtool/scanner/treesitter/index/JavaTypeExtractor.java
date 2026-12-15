@@ -282,6 +282,8 @@ public final class JavaTypeExtractor {
 
             String paramType = "";
             String paramName = "";
+            List<AnnotationInfo> paramAnnotations = new ArrayList<>();
+            extractModifiersAndAnnotations(param, source, EnumSet.noneOf(JavaModifier.class), paramAnnotations);
             for (int j = 0; j < param.namedChildCount(); j++) {
                 TreeSitterNode child = param.namedChild(j);
                 switch (child.type()) {
@@ -293,7 +295,8 @@ public final class JavaTypeExtractor {
                     }
                 }
             }
-            parameters.add(new JavaParameter(paramName, paramType));
+            parameters.add(new JavaParameter(paramName, paramType,
+                    Collections.unmodifiableList(paramAnnotations)));
         }
     }
 

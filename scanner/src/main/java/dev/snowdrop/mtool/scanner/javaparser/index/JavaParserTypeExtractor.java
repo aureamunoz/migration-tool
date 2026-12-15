@@ -111,7 +111,8 @@ public final class JavaParserTypeExtractor {
 
         for (MethodDeclaration md : type.getMethods()) {
             List<JavaParameter> params = md.getParameters().stream()
-                    .map(p -> new JavaParameter(p.getNameAsString(), p.getTypeAsString()))
+                    .map(p -> new JavaParameter(p.getNameAsString(), p.getTypeAsString(),
+                            Collections.unmodifiableList(extractAnnotations(p.getAnnotations()))))
                     .toList();
 
             methods.add(new JavaMethod(

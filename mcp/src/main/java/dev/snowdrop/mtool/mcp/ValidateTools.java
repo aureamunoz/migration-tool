@@ -12,6 +12,7 @@ import dev.snowdrop.mtool.scanner.analyzer.JavaParserAnalyzer;
 import dev.snowdrop.mtool.scanner.analyzer.TreeSitterAnalyzer;
 import dev.snowdrop.mtool.validate.project.ProjectSetupValidator;
 import dev.snowdrop.mtool.validate.persistence.PersistenceValidator;
+import dev.snowdrop.mtool.validate.rest.RestValidator;
 import dev.snowdrop.mtool.validate.ui.UiMigrationType;
 import dev.snowdrop.mtool.validate.ui.UiValidator;
 import dev.snowdrop.mtool.validate.Validator;
@@ -28,7 +29,8 @@ public class ValidateTools {
     @Tool(name = "quarkit_validate", description = "Validate that a Spring to Quarkus migration is correct and complete. "
             + "Runs validators (project-setup, persistence, ui, messaging, REST, transaction, etc) against the migrated Quarkus project, "
             + "comparing it with the original Spring project: missing entities, field mismatches, ID strategy changes, "
-            + "relationship differences, and view layer (templates, static resources, legacy view technology) issues.")
+            + "relationship differences, and view layer (templates, static resources, legacy view technology) issues, "
+            + "and missing or changed REST endpoints (paths, HTTP methods, parameters, body and media types).")
     public String validate(
             @ToolArg(description = "Path to the migrated Quarkus project to validate") String target,
             @ToolArg(description = "Path to the original Spring project (required for the persistence, ui and all "
@@ -39,6 +41,10 @@ public class ValidateTools {
             @ToolArg(description = "UI migration type(s), required by the 'ui' validator: 'jsp-qute', 'thymeleaf-qute', 'freemarker-qute', "
                     + "'freemarker-quarkus', 'jsf-qute' or 'jsf-myfaces'. Use a comma-separated list when the project mixes view technologies "
                     + "(e.g. 'thymeleaf-qute,jsp-qute'). When validator is 'all' the ui validator only runs if this is set", required = false) String uiMigrationType) {
+            @ToolArg(description = "Path to the original Spring project (required for persistence and rest validation)") String source,
+            @ToolArg(description = "Validator to run: 'project-setup', 'persistence', 'rest', or 'all'", defaultValue = "all") String validator,
+            @ToolArg(description = "Skip the mvn compile check", defaultValue = "false") String skipCompile,
+            @ToolArg(description = "Java parser to use: 'treesitter' (default) or 'javaparser'", defaultValue = "treesitter") String parser) {
 
         Path targetPath = Paths.get(target).toAbsolutePath();
         Path sourcePath = source == null || source.isBlank() ? null : Paths.get(source).toAbsolutePath();
@@ -66,21 +72,24 @@ public class ValidateTools {
         if ("all".equals(validator) || "persistence".equals(validator)) {
             validators.add(new PersistenceValidator(analyzer, sourcePath, skip));
         }
-        boolean hasUiType = uiMigrationType != null && !uiMigrationType.isBlank();
-        String skippedUi = null;
-        if ("all".equals(validator) && !hasUiType) {
-            skippedUi = "## ui\nStatus: SKIPPED\n\n[WARN] ui — not run: set uiMigrationType to validate the view layer\n";
+        if ("all".equals(validator) || "rest".equals(validator)) {
+            validators.add(new RestValidator(analyzer, sourcePath));
         }
-        if ("ui".equals(validator) || ("all".equals(validator) && hasUiType)) {
-            try {
-                validators.add(new UiValidator(UiMigrationType.fromValues(uiMigrationType), sourcePath, skip));
-            } catch (IllegalArgumentException e) {
-                return "Error: " + e.getMessage();
+            boolean hasUiType = uiMigrationType != null && !uiMigrationType.isBlank();
+            String skippedUi = null;
+            if ("all".equals(validator) && !hasUiType) {
+                skippedUi = "## ui\nStatus: SKIPPED\n\n[WARN] ui — not run: set uiMigrationType to validate the view layer\n";
             }
-        }
+            if ("ui".equals(validator) || ("all".equals(validator) && hasUiType)) {
+                try {
+                    validators.add(new UiValidator(UiMigrationType.fromValues(uiMigrationType), sourcePath, skip));
+                } catch (IllegalArgumentException e) {
+                    return "Error: " + e.getMessage();
+                }
+            }
 
         if (validators.isEmpty()) {
-            return "Error: unknown validator '" + validator + "'. Use 'project-setup', 'persistence', 'ui', or 'all'.";
+            return "Error: unknown validator '" + validator + "'. Use 'project-setup', 'persistence', 'ui', 'rest', or 'all'.";
         }
 
         StringBuilder sb = new StringBuilder();
