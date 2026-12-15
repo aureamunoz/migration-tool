@@ -57,19 +57,19 @@ public final class ApplicationConfig {
      * {@code application.properties}. Profile files are ignored.
      */
     public Optional<String> get(String key) {
-        Optional<String> yaml = Optional.empty();
+        Optional<String> value = Optional.empty();
         for (Map.Entry<Path, Map<String, String>> file : files.entrySet()) {
             String name = file.getKey().getFileName().toString();
-            String value = file.getValue().get(key);
-            if (value == null || value.isBlank() || name.startsWith("application-")) {
+            String currValue = file.getValue().get(key);
+            if (currValue == null || currValue.isBlank() || name.startsWith("application-")) {
                 continue;
             }
             if (isYaml(name)) {
-                return Optional.of(value);
+                return Optional.of(currValue);
             }
-            yaml = Optional.of(value);
+            value = Optional.of(currValue);
         }
-        return yaml;
+        return value;
     }
 
     /** Configuration files (any profile) declaring a key equal to {@code prefix} or starting with {@code prefix.}. */
