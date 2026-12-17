@@ -419,6 +419,17 @@ class RestValidatorParameterizedTest {
                 && r.rule().name().equals("GET /api/owners"));
     }
 
+    @ParameterizedTest(name = "{0}")
+    @MethodSource("analyzers")
+    void requestParamMapBindsEveryParam(JavaAnalyzer analyzer) throws IOException {
+        Path spring = createProject(tempDir.resolve("spring"), SPRING_PARAM_MAPS);
+
+        List<RestEndpoint> endpoints = new RestEndpointExtractor().extractEndpoints(analyzer.extractTypes(spring));
+
+        // a map without a name binds every query param: there is no param to compare by name
+        assertThat(endpoints).hasSize(2).allSatisfy(e -> assertThat(e.parameters()).isEmpty());
+    }
+
     // --- Helpers ---
 
     private static RestEndpoint endpoint(List<RestEndpoint> endpoints, String httpMethod) {
@@ -785,6 +796,27 @@ class RestValidatorParameterizedTest {
 
                 @GetMapping("/stub")
                 public String stub() {
+                    return "";
+                }
+            }
+            """;
+
+    private static final String SPRING_PARAM_MAPS = """
+            package com.example;
+
+            import org.springframework.util.MultiValueMap;
+            import org.springframework.web.bind.annotation.*;
+
+            @RestController
+            public class SearchController {
+
+                @GetMapping("/search")
+                public String search(@RequestParam MultiValueMap<String, String> all) {
+                    return "";
+                }
+
+                @GetMapping("/find")
+                public String find(@RequestParam java.util.Map<String, String> all) {
                     return "";
                 }
             }

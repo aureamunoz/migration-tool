@@ -326,8 +326,8 @@ public class RestEndpointExtractor {
                 Kind kind = SPRING_PARAM_ANNOTATIONS.get(simpleName(ann.name()));
                 if (kind != null) {
                     String name = firstNonNull(ann.getArgument("value"), ann.getArgument("name"));
-                    // @RequestParam Map<String, String> binds every parameter: nothing to compare by name
-                    if (name != null || !param.typeName().startsWith("Map")) {
+                    // @RequestParam Map<String, String> or MultiValueMap binds every parameter: nothing to compare by name
+                    if (name != null || !simpleName(rawType(param.typeName())).endsWith("Map")) {
                         parameters.add(new RestParameter(kind, unquoteOr(name, param.name()), param.typeName()));
                     }
                     bound = true;
