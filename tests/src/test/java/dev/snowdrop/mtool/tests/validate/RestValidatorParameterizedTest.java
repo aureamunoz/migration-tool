@@ -110,7 +110,7 @@ class RestValidatorParameterizedTest {
         // ResponseEntity<Todo> -> raw Response cannot be checked from the signature
         assertThat(report.getResults()).anyMatch(r -> r.status() == Status.WARNING
                 && r.rule().name().equals("GET /api/todos/{id}")
-                && r.evidence().contains("cannot compare response type"));
+                && r.evidence().contains("cannot compare response ResponseEntity<Todo> -> Response"));
         // List<Todo> on both sides, default JSON in Spring vs @Produces(JSON) in Quarkus
         assertThat(report.getResults()).anyMatch(r -> r.status() == Status.PASSED
                 && r.rule().name().equals("GET /api/todos/search"));
@@ -199,6 +199,69 @@ class RestValidatorParameterizedTest {
         assertThat(report.failed()).as(failures(report)).isZero();
         assertThat(report.getResults()).anyMatch(r -> r.status() == Status.WARNING
                 && r.evidence().contains("Spring accepts every HTTP method, Quarkus only GET"));
+    }
+
+    @ParameterizedTest(name = "{0}")
+    @MethodSource("analyzers")
+    void extractsMvcViewEndpoints(JavaAnalyzer analyzer) throws IOException {
+        Path project = createProject(tempDir.resolve("spring"), SPRING_MVC_CONTROLLER);
+
+        List<RestEndpoint> endpoints = new RestEndpointExtractor().extractEndpoints(analyzer.extractTypes(project));
+
+        RestEndpoint edit = endpoints.stream()
+                .filter(e -> "initUpdateForm".equals(e.methodName())).findFirst().orElseThrow();
+        assertThat(edit.view()).isTrue();
+        // {ownerId} is read by the @ModelAttribute method, not declared by the handler
+        assertThat(edit.parameters()).containsExactly(new RestParameter(Kind.PATH, "ownerId", null));
+
+        RestEndpoint find = endpoints.stream()
+                .filter(e -> "processFindForm".equals(e.methodName())).findFirst().orElseThrow();
+        assertThat(find.openParameters()).isTrue();
+        assertThat(find.parameters()).containsExactly(new RestParameter(Kind.QUERY, "page", "int"));
+
+        RestEndpoint api = endpoints.stream()
+                .filter(e -> "ownersJson".equals(e.methodName())).findFirst().orElseThrow();
+        assertThat(api.view()).isFalse();
+    }
+
+    @ParameterizedTest(name = "{0}")
+    @MethodSource("analyzers")
+    void migratedMvcControllerHasNoFailures(JavaAnalyzer analyzer) throws IOException {
+        Path spring = createProject(tempDir.resolve("spring"), SPRING_MVC_CONTROLLER);
+        Path quarkus = createProject(tempDir.resolve("quarkus"), QUARKUS_QUTE_RESOURCE, QUARKUS_OWNERS_API);
+
+        ValidationReport report = new RestValidator(analyzer, spring).validate(quarkus);
+
+        assertThat(report.failed()).as(failures(report)).isZero();
+        // String view name -> TemplateInstance, default text/html -> @Produces(TEXT_HTML)
+        assertThat(report.getResults()).anyMatch(r -> r.status() == Status.PASSED
+                && r.rule().name().equals("GET /owners/{ownerId}/edit")
+                && r.evidence().contains("renders a view"));
+        // Owner model attribute -> @QueryParam("lastName"): not reported as an extra param.
+        // A WARNING because the Quarkus method returns a raw Response.
+        assertThat(report.getResults()).anyMatch(r -> r.status() == Status.WARNING
+                && r.rule().name().equals("GET /owners")
+                && r.evidence().contains("bound to an object are not compared"));
+        // view name (maybe a redirect) -> raw Response
+        assertThat(report.getResults()).anyMatch(r -> r.status() == Status.WARNING
+                && r.rule().name().equals("POST /owners/{ownerId}/edit")
+                && r.evidence().contains("cannot compare response view (String) -> Response"));
+        assertThat(report.getResults()).noneMatch(r -> r.evidence().contains("extra"));
+    }
+
+    @ParameterizedTest(name = "{0}")
+    @MethodSource("analyzers")
+    void viewMigratedToJsonBodyFails(JavaAnalyzer analyzer) throws IOException {
+        Path spring = createProject(tempDir.resolve("spring"), SPRING_MVC_CONTROLLER);
+        Path quarkus = createProject(tempDir.resolve("quarkus"), QUARKUS_QUTE_RESOURCE
+                .replace("public TemplateInstance initUpdateForm(", "public Owner initUpdateForm("),
+                QUARKUS_OWNERS_API);
+
+        ValidationReport report = new RestValidator(analyzer, spring).validate(quarkus);
+
+        assertThat(report.getResults()).anyMatch(r -> r.status() == Status.FAILED
+                && r.rule().name().equals("GET /owners/{ownerId}/edit")
+                && r.evidence().contains("response view (String) -> Owner"));
     }
 
     // --- Helpers ---
@@ -469,6 +532,104 @@ class RestValidatorParameterizedTest {
                 @GET
                 public String all() {
                     return "";
+                }
+            }
+            """;
+    private static final String SPRING_MVC_CONTROLLER = """
+            package com.example;
+
+            import jakarta.validation.Valid;
+            import org.springframework.stereotype.Controller;
+            import org.springframework.ui.Model;
+            import org.springframework.validation.BindingResult;
+            import org.springframework.web.bind.annotation.*;
+            import org.springframework.web.servlet.mvc.support.RedirectAttributes;
+
+            import java.util.List;
+
+            @Controller
+            class OwnerController {
+
+                @ModelAttribute("owner")
+                public Owner findOwner(@PathVariable(name = "ownerId", required = false) Integer ownerId) {
+                    return null;
+                }
+
+                @GetMapping("/owners")
+                public String processFindForm(@RequestParam(defaultValue = "1") int page, Owner owner,
+                        BindingResult result, Model model) {
+                    return "owners/ownersList";
+                }
+
+                @GetMapping("/owners/{ownerId}/edit")
+                public String initUpdateForm() {
+                    return "owners/createOrUpdateOwnerForm";
+                }
+
+                @PostMapping("/owners/{ownerId}/edit")
+                public String processUpdateForm(@Valid Owner owner, BindingResult result,
+                        @PathVariable("ownerId") int ownerId, RedirectAttributes redirectAttributes) {
+                    return "redirect:/owners/{ownerId}";
+                }
+
+                @GetMapping("/api/owners")
+                @ResponseBody
+                public List<Owner> ownersJson() {
+                    return null;
+                }
+            }
+            """;
+
+    private static final String QUARKUS_QUTE_RESOURCE = """
+            package com.example;
+
+            import io.quarkus.qute.TemplateInstance;
+            import jakarta.ws.rs.*;
+            import jakarta.ws.rs.core.MediaType;
+            import jakarta.ws.rs.core.Response;
+
+            import java.util.List;
+
+            @Path("/owners")
+            @Produces(MediaType.TEXT_HTML)
+            class OwnerController {
+
+                @GET
+                public Response processFindForm(@QueryParam("page") @DefaultValue("1") int page,
+                        @QueryParam("lastName") String lastName) {
+                    return null;
+                }
+
+                @GET
+                @Path("/{ownerId}/edit")
+                public TemplateInstance initUpdateForm(@PathParam("ownerId") int ownerId) {
+                    return null;
+                }
+
+                @POST
+                @Path("/{ownerId}/edit")
+                @Consumes(MediaType.APPLICATION_FORM_URLENCODED)
+                public Response processUpdateForm(@BeanParam OwnerForm form, @PathParam("ownerId") int ownerId) {
+                    return null;
+                }
+            }
+            """;
+
+    private static final String QUARKUS_OWNERS_API = """
+            package com.example;
+
+            import jakarta.ws.rs.*;
+            import jakarta.ws.rs.core.MediaType;
+
+            import java.util.List;
+
+            @Path("/api/owners")
+            @Produces(MediaType.APPLICATION_JSON)
+            public class OwnersApi {
+
+                @GET
+                public List<Owner> ownersJson() {
+                    return null;
                 }
             }
             """;

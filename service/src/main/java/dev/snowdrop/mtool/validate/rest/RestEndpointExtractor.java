@@ -15,6 +15,8 @@ import java.util.List;
 import java.util.Map;
 import java.util.Optional;
 import java.util.Set;
+import java.util.regex.Matcher;
+import java.util.regex.Pattern;
 
 /**
  * Builds a {@link RestEndpoint} for each HTTP operation found in a Java project.
@@ -40,7 +42,8 @@ import java.util.Set;
  * <ul>
  * <li>Mappings inherited from an interface or a superclass are not seen, and interfaces are skipped.</li>
  * <li>Paths and media types that use constants are kept as raw text and flagged as unresolved.</li>
- * <li>Spring {@code @ModelAttribute} and {@code Pageable} parameters are ignored.</li>
+ * <li>Parameters bound to an object (Spring model attribute or {@code Pageable}, Jakarta REST
+ * {@code @BeanParam}) are not listed: the endpoint is flagged with {@code openParameters}.</li>
  * </ul>
  */
 public class RestEndpointExtractor {
@@ -83,6 +86,22 @@ public class RestEndpointExtractor {
             "RequestParam", Kind.QUERY,
             "RequestHeader", Kind.HEADER,
             "CookieValue", Kind.COOKIE);
+
+    /** Arguments that Spring MVC resolves from the request context, not from request parameters. */
+    private static final Set<String> SPRING_CONTEXT_TYPES = Set.of(
+            "BindingResult", "Errors", "Model", "ModelMap", "RedirectAttributes", "SessionStatus",
+            "HttpServletRequest", "HttpServletResponse", "ServletRequest", "ServletResponse", "HttpSession",
+            "WebRequest", "NativeWebRequest", "ServerWebExchange", "ServerHttpRequest", "ServerHttpResponse",
+            "Principal", "Authentication", "Locale", "TimeZone", "ZoneId", "UriComponentsBuilder",
+            "HttpEntity", "HttpMethod", "InputStream", "OutputStream", "Reader", "Writer");
+
+    /** Return types of a Spring MVC handler that name or describe a view. */
+    private static final Set<String> SPRING_VIEW_TYPES = Set.of("String", "ModelAndView", "View");
+
+    /** Return types of a Quarkus REST method that render a Qute template. */
+    private static final Set<String> QUTE_VIEW_TYPES = Set.of("TemplateInstance", "Uni<TemplateInstance>");
+
+    private static final Pattern TEMPLATE_VARIABLE = Pattern.compile("\\{\\s*(\\w+)\\s*(?::[^}]*)?}");
 
     /** Types that Spring binds as a request parameter when the argument has no annotation. */
     private static final Set<String> SIMPLE_TYPES = Set.of(
@@ -136,6 +155,9 @@ public class RestEndpointExtractor {
     }
 
     private void extractSpring(JavaTypeDeclaration type, List<RestEndpoint> endpoints) {
+        // in a @Controller, a handler that returns a view name renders a page, unless @ResponseBody is set
+        boolean viewController = findAnnotation(type.annotations(), "RestController").isEmpty()
+                && findAnnotation(type.annotations(), "ResponseBody").isEmpty();
         Optional<AnnotationInfo> classMapping = findAnnotation(type.annotations(), "RequestMapping");
         List<Value> classPaths = classMapping.map(a -> pathValues(a, "value", "path")).orElse(List.of());
         Set<String> classProduces = classMapping.map(a -> mediaTypes(a.getArgument("produces"))).orElse(Set.of());
@@ -156,15 +178,19 @@ public class RestEndpointExtractor {
                 Set<String> produces = mediaTypes(ann.getArgument("produces"));
                 Set<String> consumes = mediaTypes(ann.getArgument("consumes"));
                 ParsedParameters params = springParameters(method);
+                boolean view = viewController
+                        && findAnnotation(method.annotations(), "ResponseBody").isEmpty()
+                        && SPRING_VIEW_TYPES.contains(simpleName(method.returnType()));
 
                 for (Value classPath : orRoot(classPaths)) {
                     for (Value methodPath : orRoot(pathValues(ann, "value", "path"))) {
+                        String path = joinPaths(classPath, methodPath);
                         for (String verb : verbs) {
                             endpoints.add(new RestEndpoint(
-                                    type.simpleName(), method.name(), verb,
-                                    joinPaths(classPath, methodPath),
+                                    type.simpleName(), method.name(), verb, path,
                                     classPath.literal() && methodPath.literal(),
-                                    params.parameters(), params.bodyType(), method.returnType(),
+                                    withTemplateVariables(path, params.parameters()), params.open(),
+                                    params.bodyType(), method.returnType(), view,
                                     consumes.isEmpty() ? classConsumes : consumes,
                                     produces.isEmpty() ? classProduces : produces));
                         }
@@ -188,6 +214,7 @@ public class RestEndpointExtractor {
     private static ParsedParameters springParameters(JavaMethod method) {
         List<RestParameter> parameters = new ArrayList<>();
         String bodyType = null;
+        boolean open = false;
 
         for (JavaParameter param : method.parameters()) {
             List<AnnotationInfo> annotations = param.annotations();
@@ -208,13 +235,21 @@ public class RestEndpointExtractor {
                     break;
                 }
             }
-            if (!bound && findAnnotation(annotations, "ModelAttribute").isEmpty()
-                    && SIMPLE_TYPES.contains(param.typeName())) {
+            if (bound) {
+                continue;
+            }
+            if (findAnnotation(annotations, "ModelAttribute").isPresent()) {
+                open = true;
+            } else if (SIMPLE_TYPES.contains(param.typeName())) {
                 // Spring binds an unannotated simple-type argument as @RequestParam
                 parameters.add(new RestParameter(Kind.QUERY, param.name(), param.typeName()));
+            } else if (!SPRING_CONTEXT_TYPES.contains(simpleName(rawType(param.typeName())))) {
+                // any other unannotated object is a model attribute, filled from request parameters
+                // (a form, or a Pageable): we cannot list them
+                open = true;
             }
         }
-        return new ParsedParameters(List.copyOf(parameters), bodyType);
+        return new ParsedParameters(List.copyOf(parameters), bodyType, open);
     }
 
     // --- Jakarta REST ---
@@ -254,12 +289,14 @@ public class RestEndpointExtractor {
             Set<String> consumes = findAnnotation(method.annotations(), "Consumes")
                     .map(a -> mediaTypes(a.getArgument("value"))).orElse(classConsumes);
             ParsedParameters params = jaxRsParameters(method);
+            String path = joinPaths(classPath, methodPath);
+            boolean view = QUTE_VIEW_TYPES.contains(simpleTypeName(method.returnType()));
 
             endpoints.add(new RestEndpoint(
-                    type.simpleName(), method.name(), verb,
-                    joinPaths(classPath, methodPath),
+                    type.simpleName(), method.name(), verb, path,
                     classPath.literal() && methodPath.literal(),
-                    params.parameters(), params.bodyType(), method.returnType(),
+                    withTemplateVariables(path, params.parameters()), params.open(),
+                    params.bodyType(), method.returnType(), view,
                     consumes, produces));
         }
     }
@@ -277,6 +314,7 @@ public class RestEndpointExtractor {
     private static ParsedParameters jaxRsParameters(JavaMethod method) {
         List<RestParameter> parameters = new ArrayList<>();
         String bodyType = null;
+        boolean open = false;
 
         for (JavaParameter param : method.parameters()) {
             boolean handled = false;
@@ -291,6 +329,8 @@ public class RestEndpointExtractor {
                     break;
                 }
                 if (JAXRS_IGNORED_PARAM_ANNOTATIONS.contains(annName)) {
+                    // a @BeanParam class holds @QueryParam / @FormParam fields we do not read
+                    open |= "BeanParam".equals(annName);
                     handled = true;
                     break;
                 }
@@ -299,7 +339,25 @@ public class RestEndpointExtractor {
                 bodyType = param.typeName();
             }
         }
-        return new ParsedParameters(List.copyOf(parameters), bodyType);
+        return new ParsedParameters(List.copyOf(parameters), bodyType, open);
+    }
+
+    /**
+     * Adds a path parameter for each template variable the method does not declare. Spring code often
+     * reads it in a {@code @ModelAttribute} method instead of the handler, but it is still part of the URL.
+     */
+    static List<RestParameter> withTemplateVariables(String path, List<RestParameter> parameters) {
+        List<RestParameter> result = new ArrayList<>(parameters);
+        Matcher m = TEMPLATE_VARIABLE.matcher(path);
+        while (m.find()) {
+            String name = m.group(1);
+            boolean declared = parameters.stream()
+                    .anyMatch(p -> p.kind() == Kind.PATH && p.name().equals(name));
+            if (!declared) {
+                result.add(new RestParameter(Kind.PATH, name, null));
+            }
+        }
+        return List.copyOf(result);
     }
 
     // --- Annotation values ---
@@ -309,7 +367,7 @@ public class RestEndpointExtractor {
         static final Value ROOT = new Value("", true);
     }
 
-    private record ParsedParameters(List<RestParameter> parameters, String bodyType) {
+    private record ParsedParameters(List<RestParameter> parameters, String bodyType, boolean open) {
     }
 
     private static List<Value> pathValues(AnnotationInfo ann, String... keys) {
@@ -453,6 +511,22 @@ public class RestEndpointExtractor {
         return annotations.stream()
                 .filter(a -> simpleName.equals(simpleName(a.name())))
                 .findFirst();
+    }
+
+    /** {@code Map<String, String>} becomes {@code Map}. */
+    private static String rawType(String type) {
+        int generic = type.indexOf('<');
+        return generic >= 0 ? type.substring(0, generic) : type;
+    }
+
+    /**
+     * Simple names inside a generic type: {@code Uni<io.quarkus.qute.TemplateInstance>} becomes {@code Uni<TemplateInstance>}.
+     */
+    private static String simpleTypeName(String type) {
+        if (type == null) {
+            return "";
+        }
+        return type.replaceAll("\\s+", "").replaceAll("\\b(?:[a-z_]\\w*\\.)+([A-Z])", "$1");
     }
 
     static String simpleName(String name) {

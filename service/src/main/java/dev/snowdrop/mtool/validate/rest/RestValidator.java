@@ -43,6 +43,7 @@ public class RestValidator implements Validator {
     private static final Logger logger = Logger.getLogger(RestValidator.class);
 
     private static final String JSON = "application/json";
+    private static final String HTML = "text/html";
 
     /** Wrappers whose type argument is the real body type. */
     private static final Pattern BODY_WRAPPER = Pattern.compile(
@@ -188,52 +189,78 @@ public class RestValidator implements Validator {
             ValidationReport report) {
         List<String> failures = new ArrayList<>();
         List<String> warnings = new ArrayList<>();
+        List<String> notes = new ArrayList<>();
 
         if (RestEndpoint.ANY_METHOD.equals(spring.httpMethod())) {
             warnings.add("Spring accepts every HTTP method, Quarkus only "
                     + matchedKeys.stream().map(k -> k.substring(0, k.indexOf(' '))).collect(Collectors.joining(", ")));
         }
-        compareParameters(spring, quarkus, failures, warnings);
+        compareParameters(spring, quarkus, failures, warnings, notes);
         compareBody(spring, quarkus, failures);
-        compareResponse(spring, quarkus, failures, warnings);
-        compareMediaTypes("produces", spring.produces(), quarkus.produces(), true, failures, warnings);
-        compareMediaTypes("consumes", spring.consumes(), quarkus.consumes(),
-                spring.requestBodyType() != null, failures, warnings);
+        compareResponse(spring, quarkus, failures, warnings, notes);
+        compareMediaTypes("produces", effectiveProduces(spring), effectiveProduces(quarkus),
+                spring.produces().isEmpty() || quarkus.produces().isEmpty(), failures, warnings);
+        if (spring.requestBodyType() != null) {
+            compareMediaTypes("consumes", withDefault(spring.consumes(), JSON), withDefault(quarkus.consumes(), JSON),
+                    spring.consumes().isEmpty() || quarkus.consumes().isEmpty(), failures, warnings);
+        }
 
         ValidationRule rule = new ValidationRule(
                 quarkus.httpMethod() + " " + spring.path(), "Endpoint contract matches");
         String where = spring.location() + " -> " + quarkus.location();
+        String detail = notes.isEmpty() ? "" : " (" + String.join("; ", notes) + ")";
         if (!failures.isEmpty()) {
             List<String> all = new ArrayList<>(failures);
             all.addAll(warnings);
-            report.add(new ValidationResult(rule, Status.FAILED, where + ": " + String.join("; ", all)));
+            report.add(new ValidationResult(rule, Status.FAILED, where + ": " + String.join("; ", all) + detail));
         } else if (!warnings.isEmpty()) {
-            report.add(new ValidationResult(rule, Status.WARNING, where + ": " + String.join("; ", warnings)));
+            report.add(new ValidationResult(rule, Status.WARNING, where + ": " + String.join("; ", warnings) + detail));
         } else {
-            report.add(new ValidationResult(rule, Status.PASSED, where + ": endpoint validated"));
+            report.add(new ValidationResult(rule, Status.PASSED, where + ": endpoint validated" + detail));
         }
     }
 
+    /**
+     * Compares parameters by kind and name. When one side binds request values to an object
+     * (model attribute, {@code @BeanParam}), its query parameters are not all known, so a query
+     * parameter found on one side only is not reported.
+     */
     private static void compareParameters(RestEndpoint spring, RestEndpoint quarkus,
-            List<String> failures, List<String> warnings) {
+            List<String> failures, List<String> warnings, List<String> notes) {
         Map<String, RestParameter> springParams = byKindAndName(spring.parameters());
         Map<String, RestParameter> quarkusParams = byKindAndName(quarkus.parameters());
+        boolean open = spring.openParameters() || quarkus.openParameters();
+        boolean skippedOpen = false;
 
         for (Map.Entry<String, RestParameter> entry : springParams.entrySet()) {
             RestParameter springParam = entry.getValue();
             RestParameter quarkusParam = quarkusParams.get(entry.getKey());
             String label = springParam.kind().name().toLowerCase() + " param '" + springParam.name() + "'";
             if (quarkusParam == null) {
-                failures.add("missing " + label);
-            } else if (!Objects.equals(normalizeType(springParam.type()), normalizeType(quarkusParam.type()))) {
+                if (open && springParam.kind() == RestParameter.Kind.QUERY) {
+                    skippedOpen = true;
+                } else {
+                    failures.add("missing " + label);
+                }
+            } else if (springParam.type() != null && quarkusParam.type() != null
+                    && !Objects.equals(normalizeType(springParam.type()), normalizeType(quarkusParam.type()))) {
                 failures.add(String.format("%s type %s -> %s", label, springParam.type(), quarkusParam.type()));
             }
         }
         for (Map.Entry<String, RestParameter> entry : quarkusParams.entrySet()) {
             if (!springParams.containsKey(entry.getKey())) {
                 RestParameter p = entry.getValue();
-                warnings.add("extra " + p.kind().name().toLowerCase() + " param '" + p.name() + "'");
+                if (open && p.kind() == RestParameter.Kind.QUERY) {
+                    skippedOpen = true;
+                } else {
+                    warnings.add("extra " + p.kind().name().toLowerCase() + " param '" + p.name() + "'");
+                }
             }
+        }
+        if (open) {
+            notes.add(skippedOpen
+                    ? "query and form params bound to an object are not compared"
+                    : "some params are bound to an object");
         }
     }
 
@@ -258,41 +285,69 @@ public class RestValidator implements Validator {
     }
 
     private static void compareResponse(RestEndpoint spring, RestEndpoint quarkus,
-            List<String> failures, List<String> warnings) {
+            List<String> failures, List<String> warnings, List<String> notes) {
+        if (spring.view() && quarkus.view()) {
+            // which template and which data: checked by the ui validator
+            notes.add("renders a view");
+            return;
+        }
         String springType = responseBodyType(spring.returnType());
         String quarkusType = responseBodyType(quarkus.returnType());
+        if (spring.view() != quarkus.view()) {
+            String otherType = spring.view() ? quarkusType : springType;
+            String message = String.format("response %s -> %s", describeResponse(spring), describeResponse(quarkus));
+            if (otherType != null) {
+                // a page on one side, a typed body on the other
+                failures.add(message);
+            } else {
+                // e.g. a view name -> a raw Response that may render a template or redirect
+                warnings.add("cannot compare " + message);
+            }
+            return;
+        }
         if (springType == null && quarkusType == null) {
             return;
         }
         if (springType == null || quarkusType == null) {
             // e.g. ResponseEntity<Todo> -> Response: the entity is only known from the method body
-            warnings.add(String.format("cannot compare response type %s -> %s",
-                    spring.returnType(), quarkus.returnType()));
+            warnings.add(String.format("cannot compare response %s -> %s",
+                    describeResponse(spring), describeResponse(quarkus)));
         } else if (!springType.equals(quarkusType)) {
             failures.add(String.format("response type %s -> %s", spring.returnType(), quarkus.returnType()));
         }
     }
 
     /**
-     * Compares media types. When one side declares nothing, JSON is assumed: it is the default for
-     * Spring MVC with Jackson and for Quarkus REST.
-     *
-     * @param relevant false skips the check (consumes on an endpoint without a request body)
+     * Compares media types after defaults are applied. A difference is a failure when both sides
+     * declare their media types, and a warning when one side relies on the default.
      */
-    private static void compareMediaTypes(String label, Set<String> spring, Set<String> quarkus, boolean relevant,
+    private static void compareMediaTypes(String label, Set<String> spring, Set<String> quarkus, boolean usesDefault,
             List<String> failures, List<String> warnings) {
-        if (!relevant || spring.equals(quarkus)) {
+        if (spring.equals(quarkus)) {
             return;
         }
-        if (!spring.isEmpty() && !quarkus.isEmpty()) {
-            failures.add(String.format("%s %s -> %s", label, spring, quarkus));
-            return;
+        String message = String.format("%s %s -> %s", label, spring, quarkus);
+        if (usesDefault) {
+            warnings.add(message + " (one side uses the default)");
+        } else {
+            failures.add(message);
         }
-        Set<String> declared = spring.isEmpty() ? quarkus : spring;
-        if (!declared.equals(Set.of(JSON))) {
-            warnings.add(String.format("%s %s -> %s (one side uses the default)", label,
-                    spring.isEmpty() ? "default" : spring, quarkus.isEmpty() ? "default" : quarkus));
-        }
+    }
+
+    /**
+     * Media types an endpoint produces when none is declared: HTML for a view, JSON otherwise
+     * (the default of Spring MVC with Jackson and of Quarkus REST).
+     */
+    private static Set<String> effectiveProduces(RestEndpoint endpoint) {
+        return withDefault(endpoint.produces(), endpoint.view() ? HTML : JSON);
+    }
+
+    private static Set<String> withDefault(Set<String> mediaTypes, String defaultType) {
+        return mediaTypes.isEmpty() ? Set.of(defaultType) : mediaTypes;
+    }
+
+    private static String describeResponse(RestEndpoint endpoint) {
+        return endpoint.view() ? "view (" + endpoint.returnType() + ")" : endpoint.returnType();
     }
 
     // --- Normalization ---
