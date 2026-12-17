@@ -2,6 +2,7 @@ package dev.snowdrop.mtool.tests.analyze.rewrite.match;
 
 import dev.snowdrop.mtool.model.analyze.Config;
 import dev.snowdrop.mtool.model.analyze.Result;
+import dev.snowdrop.mtool.model.analyze.match.FileContentMatch;
 import dev.snowdrop.mtool.model.analyze.Rule;
 import dev.snowdrop.mtool.scanner.CodeScannerService;
 import dev.snowdrop.mtool.scanner.ScanCommandExecutor;
@@ -62,9 +63,11 @@ class ShouldMatchPropertiesKey extends BaseRulesTest {
 
         Result match = result.get("springboot-datasource-config").getFirst();
         assertNotNull(match);
-        String record = (String) match.result();
-        assertEquals(true, record.contains("src/main/resources/application.properties"));
-        assertEquals(true, record.contains("Find property `spring.datasource.*`"));
+        // The same match as the file-search scanner: the key as text, the property as line
+        FileContentMatch record = assertInstanceOf(FileContentMatch.class, match.result());
+        assertEquals("src/main/resources/application.properties", record.location().file());
+        assertTrue(record.location().text().startsWith("spring.datasource."), record.toString());
+        assertTrue(record.location().lineContent().startsWith(record.location().text() + "="), record.toString());
     }
 
 }

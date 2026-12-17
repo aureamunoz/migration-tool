@@ -6,7 +6,8 @@ import java.util.Optional;
 import java.util.regex.Matcher;
 import java.util.regex.Pattern;
 
-import dev.snowdrop.mtool.model.application.JavaVersion;
+import dev.snowdrop.mtool.model.analyze.match.JavaVersionMatch;
+import dev.snowdrop.mtool.model.analyze.match.Location;
 
 /**
  * Detects the Java level a Gradle project compiles for, from the lines of its build files ({@link GradleBuildFiles}).
@@ -38,18 +39,18 @@ final class GradleJavaVersionDetector {
     /**
      * The Java level of the project: its version is null when the build files do not declare it.
      */
-    static JavaVersion detect(Path projectDir) {
+    static JavaVersionMatch detect(Path projectDir) {
         List<GradleBuildFiles.Line> lines = GradleBuildFiles.read(projectDir);
         return find(lines, RELEASE)
                 .or(() -> find(lines, TOOLCHAIN))
                 .or(() -> find(lines, SOURCE))
                 .or(() -> find(lines, TARGET))
-                .orElseGet(() -> new JavaVersion(null,
-                        lines.isEmpty() ? GradleBuildFiles.BUILD_FILES.get(0) : lines.get(0).file(),
+                .orElseGet(() -> new JavaVersionMatch(null,
+                        Location.of(lines.isEmpty() ? GradleBuildFiles.BUILD_FILES.get(0) : lines.get(0).file()),
                         "not set (Gradle default: the JDK running Gradle)"));
     }
 
-    private static Optional<JavaVersion> find(List<GradleBuildFiles.Line> lines, Pattern pattern) {
+    private static Optional<JavaVersionMatch> find(List<GradleBuildFiles.Line> lines, Pattern pattern) {
         for (GradleBuildFiles.Line line : lines) {
             Matcher matcher = pattern.matcher(line.text());
             if (matcher.find()) {
@@ -57,8 +58,9 @@ final class GradleJavaVersionDetector {
                 for (int group = 1; group <= matcher.groupCount() && version == null; group++) {
                     version = matcher.group(group);
                 }
-                return Optional.of(new JavaVersion(JavaVersion.normalize(version), line.location(),
-                        matcher.group().trim()));
+                return Optional
+                        .of(new JavaVersionMatch(JavaVersionMatch.normalize(version), Location.of(line.file(), line.number()),
+                                matcher.group().trim()));
             }
         }
         return Optional.empty();

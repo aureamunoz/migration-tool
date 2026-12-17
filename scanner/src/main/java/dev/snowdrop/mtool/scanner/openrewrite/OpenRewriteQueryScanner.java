@@ -1,12 +1,15 @@
 package dev.snowdrop.mtool.scanner.openrewrite;
 
-import com.opencsv.CSVReader;
-import com.opencsv.bean.CsvToBeanBuilder;
 import dev.snowdrop.mtool.model.analyze.Config;
-import dev.snowdrop.mtool.model.analyze.CsvRecord;
+import dev.snowdrop.mtool.model.analyze.match.AnnotationMatch;
+import dev.snowdrop.mtool.scanner.utils.JavaNames;
+import dev.snowdrop.mtool.model.analyze.match.FileContentMatch;
+import dev.snowdrop.mtool.model.analyze.match.JavaTypeMatch;
+import dev.snowdrop.mtool.model.analyze.match.Match;
+import dev.snowdrop.mtool.model.analyze.match.Location;
+import dev.snowdrop.mtool.model.analyze.match.RecipeMatch;
 import dev.snowdrop.mtool.model.analyze.Result;
 import dev.snowdrop.mtool.model.analyze.ScannerType;
-import dev.snowdrop.mtool.model.openrewrite.CompositeRecipe;
 import dev.snowdrop.mtool.model.openrewrite.RecipeDefinition;
 import dev.snowdrop.mtool.model.openrewrite.RecipeHolder;
 import dev.snowdrop.mtool.model.parser.Query;
@@ -20,17 +23,10 @@ import org.openrewrite.RecipeRun;
 import org.openrewrite.java.table.ClassHierarchy;
 import org.openrewrite.table.SearchResults;
 
-import java.io.BufferedReader;
-import java.io.FileReader;
-import java.io.IOException;
-import java.io.InputStreamReader;
-import java.nio.file.Files;
 import java.nio.file.Path;
 import java.nio.file.Paths;
-import java.nio.file.StandardOpenOption;
 import java.util.*;
 import java.util.stream.Collectors;
-import java.util.stream.Stream;
 
 /**
  * Scanner implementation for Java-related queries using OpenRewrite.
@@ -41,10 +37,8 @@ public class OpenRewriteQueryScanner implements QueryScanner {
     private static final Logger logger = Logger.getLogger(OpenRewriteQueryScanner.class);
     public static final String MAVEN_OPENREWRITE_PLUGIN_GROUP = "org.openrewrite.maven";
     public static final String MAVEN_OPENREWRITE_PLUGIN_ARTIFACT = "rewrite-maven-plugin";
-    public static final String OPENREWRITE_MATCH_CONDITIONS = "dev.snowdrop.openrewrite.MatchConditions";
     private static final String KEY_VALUE_DELIMITER = "=";
 
-    private static boolean resourcesLoaded = false;
     private static RewriteService rewriteServiceInstance;
 
     @Deprecated
@@ -69,37 +63,6 @@ public class OpenRewriteQueryScanner implements QueryScanner {
     @Override
     public List<Result> scansCodeFor(Config config, Query query) {
         return scansCode(config, query);
-    }
-
-    @Deprecated
-    private List<Result> oldMethodToGetMatches(Config config, Query query) {
-        logger.infof("OpenRewrite scanner executing 1 query");
-
-        if (config.scanner() != null && !ScannerType.OPENREWRITE.label().equals(config.scanner())) {
-            logger.warnf("Query %s.%s is configured for scanner '%s', not 'openrewrite'. Skipping.", query.fileType(),
-                    query.symbol(), config.scanner());
-            return new ArrayList<>();
-        }
-
-        CompositeRecipe openRewriteRecipe = oldPparse(query);
-
-        String yamlRecipe = toYaml(openRewriteRecipe);
-        logger.debugf("Recipe generated: %s", yamlRecipe);
-
-        // Execute the maven rewrite goal command
-        boolean succeed = execOpenrewriteMvnPlugin(config, true, yamlRecipe);
-        if (!succeed) {
-            logger.warnf("Failed to execute the maven command");
-            return new ArrayList<>();
-        }
-
-        String matchId = extractMatchId(openRewriteRecipe);
-        List<Result> results = findRecordsMatching(config.appPath(), matchId);
-
-        logger.debugf("Found %d matches for query %s.%s ", results.size(), query.fileType(), query.symbol());
-
-        logger.infof("OpenRewrite scanner completed. Total matches found: %d", results.size());
-        return results;
     }
 
     /****
@@ -136,7 +99,7 @@ public class OpenRewriteQueryScanner implements QueryScanner {
 
         List<Result> matches;
         try {
-            matches = applyRecipes(config, recipeHolder);
+            matches = applyRecipes(config, recipeHolder, q.fileType() + "-" + q.symbol());
         } catch (Exception e) {
             throw new RuntimeException(e);
         }
@@ -149,7 +112,7 @@ public class OpenRewriteQueryScanner implements QueryScanner {
 
     }
 
-    List<Result> findMatchsFromResults(ResultsContainer resultsContainer, RecipeDefinition recipeDefinition) {
+    List<Result> findMatchsFromResults(ResultsContainer resultsContainer, RecipeDefinition recipeDefinition, String id) {
         List<Result> results = new ArrayList<>();
         List<String> findTerms = List.of("FindClass", "FindMethod");
 
@@ -163,14 +126,14 @@ public class OpenRewriteQueryScanner implements QueryScanner {
 
         String fqName = recipeDefinition.getFqName();
         if ("org.openrewrite.java.search.FindClassHierarchy".equals(fqName)) {
-            results = extractClassHierarchyResults(run, fqName);
+            results = extractClassHierarchyResults(run, fqName, id);
         } else {
-            results = extractSearchResults(run, fqName);
+            results = extractSearchResults(run, fqName, id, recipeDefinition.getFieldMappings());
         }
         return results;
     }
 
-    private List<Result> extractClassHierarchyResults(RecipeRun run, String fqName) {
+    private List<Result> extractClassHierarchyResults(RecipeRun run, String fqName, String id) {
         List<Result> results = new ArrayList<>();
         Optional<Map.Entry<DataTable<?>, List<?>>> resultMap = run.getDataTables().entrySet().stream()
                 .filter(entry -> entry.getKey().getName().contains("ClassHierarchy")).findFirst();
@@ -178,14 +141,11 @@ public class OpenRewriteQueryScanner implements QueryScanner {
         if (resultMap.isPresent()) {
             List<ClassHierarchy.Row> rows = (List<ClassHierarchy.Row>) resultMap.get().getValue();
             for (ClassHierarchy.Row row : rows) {
-                String sourcePath = row.getSourcePath();
-                String className = row.getClassName();
-                String superclass = row.getSuperclass();
-                String interfaces = row.getInterfaces();
-
-                String formatedResult = String.format("%s|%s|%s|%s", sourcePath, className, superclass, interfaces);
-                logger.debugf("ClassHierarchy datatable result: %s%n", formatedResult);
-                results.add(new Result("toBeDone", getScannerType(), formatedResult));
+                // The kind of the type and the position are not given by the data table
+                JavaTypeMatch match = new JavaTypeMatch(row.getClassName(), null, blankToNull(row.getSuperclass()),
+                        interfaces(row.getInterfaces()), Location.of(row.getSourcePath()));
+                logger.debugf("ClassHierarchy datatable result: %s%n", match);
+                results.add(new Result(id, getScannerType(), match));
             }
         } else {
             logger.warnf("No ClassHierarchy DataTable found for: %s%n", fqName);
@@ -193,7 +153,8 @@ public class OpenRewriteQueryScanner implements QueryScanner {
         return results;
     }
 
-    private List<Result> extractSearchResults(RecipeRun run, String fqName) {
+    private List<Result> extractSearchResults(RecipeRun run, String fqName, String id,
+            Map<String, String> fieldMappings) {
         List<Result> results = new ArrayList<>();
         Optional<Map.Entry<DataTable<?>, List<?>>> resultMap = run.getDataTables().entrySet().stream()
                 .filter(entry -> entry.getKey().getName().contains("SearchResults")).findFirst();
@@ -201,13 +162,18 @@ public class OpenRewriteQueryScanner implements QueryScanner {
         if (resultMap.isPresent()) {
             List<SearchResults.Row> rows = (List<SearchResults.Row>) resultMap.get().getValue();
             for (SearchResults.Row row : rows) {
-                String sourcePath = row.getSourcePath();
-                String recipe = row.getRecipe();
-                String result = row.getResult();
-
-                String formatedResult = String.format("%s|%s|%s|%s", sourcePath, result, recipe, recipe);
-                logger.debugf("Match's recipe: %s datatable result: %s%n", recipe, formatedResult);
-                results.add(new Result("toBeDone", getScannerType(), formatedResult));
+                // No position in the data table: the file and the text found
+                Match match = switch (fqName) {
+                    case "org.openrewrite.java.search.FindAnnotations" ->
+                        annotation(row.getResult(), Location.of(row.getSourcePath()),
+                                fieldMappings == null ? null : fieldMappings.get("annotationPattern"));
+                    case "org.openrewrite.properties.search.FindProperties" ->
+                        property(row.getResult(), row.getSourcePath());
+                    default -> new RecipeMatch(row.getRecipe(), blankToNull(row.getDescription()),
+                            new Location(row.getSourcePath(), null, null, row.getResult(), null));
+                };
+                logger.debugf("Match's recipe: %s datatable result: %s%n", row.getRecipe(), match);
+                results.add(new Result(id, getScannerType(), match));
             }
         } else {
             logger.warnf("No SearchResults DataTable found for: %s%n", fqName);
@@ -215,7 +181,137 @@ public class OpenRewriteQueryScanner implements QueryScanner {
         return results;
     }
 
-    private List<Result> applyRecipes(Config config, RecipeHolder recipeHolder) throws Exception {
+    /**
+     * The annotation printed by OpenRewrite, e.g. {@code @Table(name = "tasks")}: its simple name (as the treesitter
+     * scanner), its arguments (the single value of {@code @Path("/api")} is the argument "value"), the printed
+     * annotation as text of the location.
+     * <p>
+     * The data table has no type: the FQN is the one written in the annotation, or the FQN of the pattern of the
+     * recipe ({@code FindAnnotations} matches on the type, without meta-annotations), otherwise null.
+     *
+     * @param pattern the {@code annotationPattern} of the recipe, e.g. {@code @jakarta.persistence.Entity} or
+     *        {@code Entity}
+     */
+    static AnnotationMatch annotation(String printed, Location file, String pattern) {
+        String text = printed.trim();
+        int open = text.indexOf('(');
+        String name = (open < 0 ? text : text.substring(0, open)).replaceFirst("^@", "").trim();
+        name = name.substring(name.lastIndexOf('.') + 1);
+        Map<String, String> arguments = new LinkedHashMap<>();
+        if (open >= 0 && text.endsWith(")")) {
+            for (String argument : splitTopLevel(text.substring(open + 1, text.length() - 1))) {
+                int equals = topLevelEquals(argument);
+                if (equals > 0 && argument.substring(0, equals).trim().matches("\\w+")) {
+                    arguments.put(argument.substring(0, equals).trim(), argument.substring(equals + 1).trim());
+                } else if (!argument.isBlank()) {
+                    arguments.put("value", argument.trim());
+                }
+            }
+        }
+        String fqn = JavaNames.qualifyAnnotation(open < 0 ? text : text.substring(0, open), List.of());
+        if (fqn == null) {
+            fqn = patternFqn(pattern);
+        }
+        return new AnnotationMatch(name, fqn, arguments, new Location(file.file(), null, null, text, null));
+    }
+
+    /**
+     * The FQN of an annotation pattern without wildcard, e.g. {@code @jakarta.persistence.Entity(name = "x")}, or
+     * null, e.g. {@code Entity} or {@code @jakarta.persistence.*}.
+     */
+    static String patternFqn(String pattern) {
+        if (pattern == null) {
+            return null;
+        }
+        String type = pattern.trim().replaceFirst("^@", "");
+        int open = type.indexOf('(');
+        type = (open < 0 ? type : type.substring(0, open)).trim();
+        return type.matches("[a-z_$][\\w$]*(\\.[\\w$]+)+") ? type : null;
+    }
+
+    /**
+     * The property printed by OpenRewrite, e.g. {@code spring.datasource.url=jdbc:h2:mem:}: the key as text (as the
+     * file-search scanner), the property as line.
+     */
+    static FileContentMatch property(String printed, String file) {
+        String line = printed.trim();
+        int separator = -1;
+        for (int i = 0; i < line.length(); i++) {
+            if (line.charAt(i) == '=' || line.charAt(i) == ':') {
+                separator = i;
+                break;
+            }
+        }
+        String key = separator < 0 ? line : line.substring(0, separator).trim();
+        return new FileContentMatch(new Location(file, null, null, key, line));
+    }
+
+    /**
+     * Splits on the commas which are not in a string, a character or brackets.
+     */
+    private static List<String> splitTopLevel(String s) {
+        List<String> parts = new ArrayList<>();
+        int depth = 0;
+        int start = 0;
+        Character quote = null;
+        for (int i = 0; i < s.length(); i++) {
+            char c = s.charAt(i);
+            if (quote != null) {
+                if (c == '\\') {
+                    i++;
+                } else if (c == quote) {
+                    quote = null;
+                }
+            } else if (c == '"' || c == '\'') {
+                quote = c;
+            } else if (c == '(' || c == '{' || c == '[') {
+                depth++;
+            } else if (c == ')' || c == '}' || c == ']') {
+                depth--;
+            } else if (c == ',' && depth == 0) {
+                parts.add(s.substring(start, i));
+                start = i + 1;
+            }
+        }
+        parts.add(s.substring(start));
+        return parts;
+    }
+
+    /**
+     * The index of the first '=' which is not in a string, -1 when none.
+     */
+    private static int topLevelEquals(String s) {
+        Character quote = null;
+        for (int i = 0; i < s.length(); i++) {
+            char c = s.charAt(i);
+            if (quote != null) {
+                if (c == quote) {
+                    quote = null;
+                }
+            } else if (c == '"' || c == '\'') {
+                quote = c;
+            } else if (c == '=') {
+                return i;
+            }
+        }
+        return -1;
+    }
+
+    /**
+     * The interfaces of a row of the ClassHierarchy data table: a comma-separated list.
+     */
+    static List<String> interfaces(String interfaces) {
+        if (interfaces == null || interfaces.isBlank()) {
+            return List.of();
+        }
+        return Arrays.stream(interfaces.split(",")).map(String::trim).filter(s -> !s.isEmpty()).toList();
+    }
+
+    private static String blankToNull(String value) {
+        return value == null || value.isBlank() ? null : value;
+    }
+
+    private List<Result> applyRecipes(Config config, RecipeHolder recipeHolder, String id) throws Exception {
         RewriteConfig cfg = new RewriteConfig();
         cfg.setAppPath(Paths.get(config.appPath()));
 
@@ -254,7 +350,7 @@ public class OpenRewriteQueryScanner implements QueryScanner {
         }
 
         ResultsContainer run = svc.runScanner();
-        return findMatchsFromResults(run, rd);
+        return findMatchsFromResults(run, rd, id);
     }
 
     public static RewriteService createRewriteServiceInstance(RewriteConfig cfg) {
@@ -286,51 +382,6 @@ public class OpenRewriteQueryScanner implements QueryScanner {
                         s -> s.substring(s.indexOf("=") + 1).trim(), // Value
                         // Merge function: in case of duplicate keys, keep the existing one
                         (existing, replacement) -> existing));
-    }
-
-    private String extractMatchId(CompositeRecipe composite) {
-        Object first = composite.recipeList().get(0);
-
-        Map<String, Map<String, String>> recipeMap = (Map<String, Map<String, String>>) first;
-
-        Map<String, String> inner = recipeMap.values().iterator().next();
-
-        return inner.get("matchId");
-    }
-
-    private Map<String, String> extractParams(CompositeRecipe composite) {
-        Object first = composite.recipeList().get(0);
-
-        if (!(first instanceof Map<?, ?> rawMap)) {
-            throw new IllegalStateException("recipeList must contain rawMap");
-        }
-
-        // Recipe's jar files declared within the openrewrite pom
-        // Bom of the recipe: https://repo.maven.apache.org/maven2/org/openrewrite/recipe/rewrite-recipe-bom/3.27.1/rewrite-recipe-bom-3.27.1.pom
-        // Bom of the modules of rewrite: https://repo.maven.apache.org/maven2/org/openrewrite/rewrite-bom/8.78.5/rewrite-bom-8.78.5.pom
-        String gavs = "org.openrewrite:rewrite-java:8.78.5,"
-                + "org.openrewrite.recipe:rewrite-java-dependencies:1.53.0,"
-                + "dev.snowdrop.mtool:openrewrite-recipes:1.0.4";
-        Map<String, Map<String, String>> recipeMap = (Map<String, Map<String, String>>) first;
-
-        return recipeMap.values().iterator().next();
-
-    }
-
-    private String extractEntryKey(CompositeRecipe recipe) {
-        Object first = recipe.recipeList().get(0);
-
-        if (!(first instanceof Map<?, ?> rawMap)) {
-            throw new IllegalStateException("recipeList must contain rawMap");
-        }
-
-        Map<String, Map<String, String>> recipeMap = rawMap.entrySet().stream()
-                .collect(Collectors.toMap(e -> (String) e.getKey(), e -> (Map<String, String>) e.getValue()));
-
-        var entry = recipeMap.entrySet().iterator().next();
-
-        return entry.getKey();
-
     }
 
     private RecipeHolder parse(Query query) {
@@ -412,51 +463,6 @@ public class OpenRewriteQueryScanner implements QueryScanner {
         return recipeHolder;
     }
 
-    @Deprecated
-    private CompositeRecipe oldPparse(Query query) {
-        return switch (query.symbol()) {
-            case "annotation" -> oldBuildAnnotationRecipe(query);
-            // TODO : case "file" -> buildFindSourceFilesRecipe(query);
-            default -> throw new IllegalArgumentException("Unsupported symbol: " + query.symbol());
-        };
-    }
-
-    @Deprecated
-    private List<String> getRecipesToApply() {
-        return List.of("org.openrewrite.java.search.FindAnnotations");
-    }
-
-    @Deprecated
-    private CompositeRecipe oldBuildAnnotationRecipe(Query query) {
-        String annotationName = query.keyValues().get("name");
-        String matchId = UUID.randomUUID().toString();
-
-        Map<String, Map<String, String>> recipe = Map.of("dev.snowdrop.mtool.openrewrite.java.search.FindAnnotations",
-                Map.of("pattern", annotationName, "matchId", matchId, "matchOnMetaAnnotations",
-                        Boolean.FALSE.toString()));
-
-        CompositeRecipe composite = new CompositeRecipe("specs.openrewrite.org/v1beta/recipe",
-                OPENREWRITE_MATCH_CONDITIONS, "Try to match a resource", "Try to match a resource", List.of(recipe));
-
-        return composite;
-    }
-
-    @Deprecated
-    private CompositeRecipe oldBuildFindSourceFilesRecipe(Query query) {
-        String filePattern = query.keyValues().get("value");
-        String matchId = UUID.randomUUID().toString();
-
-        Map<String, Map<String, String>> recipe = Map.of("dev.snowdrop.mtool.openrewrite.file.search.FindSourceFiles",
-                Map.of("filePattern", filePattern, "matchId", matchId));
-
-        CompositeRecipe composite = new CompositeRecipe("specs.openrewrite.org/v1beta/recipe",
-                "dev.snowdrop.openrewrite.MatchConditions",
-                "Find files by source path. Paths are always interpreted as relative to the repository root.",
-                "Try to match a resource", List.of(recipe));
-
-        return composite;
-    }
-
     @Override
     public String getScannerType() {
         return "openrewrite";
@@ -473,146 +479,4 @@ public class OpenRewriteQueryScanner implements QueryScanner {
                 || (fileType.contains("source") && symbol.contains("file"));
     }
 
-    public String toYaml(CompositeRecipe recipe) {
-        StringBuilder yaml = new StringBuilder();
-        yaml.append("type: ").append("\"").append(recipe.type()).append("\"").append("\n");
-        yaml.append("name: ").append("\"").append(recipe.name()).append("\"").append("\n");
-        yaml.append("displayName: ").append("\"").append(recipe.displayName()).append("\"").append("\n");
-        yaml.append("description: ").append("\"").append(recipe.description()).append("\"").append("\n");
-        yaml.append("recipeList:\n");
-
-        String entryKey = extractEntryKey(recipe);
-        yaml.append("  - ").append(entryKey).append(":\n");
-
-        extractParams(recipe).forEach((key, value) -> {
-            yaml.append("      ").append(key).append(": ");
-            yaml.append("\"").append(value).append("\"");
-            yaml.append("\n");
-        });
-        logger.debugf("Recipe generated: %s", yaml.toString());
-
-        return yaml.toString();
-    }
-
-    private boolean execOpenrewriteMvnPlugin(Config config, boolean verbose, String yamlRecipe) {
-        // Copy the rewrite yaml file under the project to scan
-        String rewriteYamlName = "rewrite.yml";
-        Path path = Paths.get(config.appPath());
-        Path yamlFilePath = path.resolve(rewriteYamlName);
-
-        try {
-            Files.write(yamlFilePath, yamlRecipe.getBytes(), StandardOpenOption.CREATE,
-                    StandardOpenOption.TRUNCATE_EXISTING);
-        } catch (IOException e) {
-            logger.errorf("Error writing rewrite YAML file: %s", e.getMessage());
-            return false;
-        }
-
-        // Recipe's jar files
-        String gavs = "org.openrewrite:rewrite-java:8.73.0,"
-                + "org.openrewrite.recipe:rewrite-java-dependencies:1.44.0,"
-                + "dev.snowdrop.mtool:openrewrite-recipes:2.0.2-SNAPSHOT";
-
-        try {
-            List<String> command = new ArrayList<>();
-            String outputDirectoryRewriteName = rewriteYamlName.substring(0, rewriteYamlName.lastIndexOf('.'));
-
-            command.add("mvn");
-            command.add("-B");
-            command.add("-e");
-            command.add(String.format("%s:%s:%s:%s", MAVEN_OPENREWRITE_PLUGIN_GROUP, MAVEN_OPENREWRITE_PLUGIN_ARTIFACT,
-                    config.openRewriteMavenPluginVersion(), "dryRun"));
-            command.add(String.format("-Drewrite.activeRecipes=%s", "dev.snowdrop.openrewrite.MatchConditions"));
-            command.add("-Drewrite.recipeArtifactCoordinates=" + gavs);
-            command.add("-Drewrite.exportDatatables=true");
-            command.add(String.format("-DreportOutputDirectory=target/%s", outputDirectoryRewriteName));
-            command.add(String.format("-Drewrite.configLocation=%s", rewriteYamlName));
-
-            String commandStr = String.join(" ", command);
-            logger.infof("Executing OpenRewrite command: %s", commandStr);
-
-            ProcessBuilder processBuilder = new ProcessBuilder(command);
-            processBuilder.directory(path.toFile());
-            processBuilder.redirectErrorStream(true);
-
-            Process process = processBuilder.start();
-
-            try (BufferedReader reader = new BufferedReader(new InputStreamReader(process.getInputStream()))) {
-                String line;
-                while ((line = reader.readLine()) != null) {
-                    if (verbose) {
-                        logger.infof("      %s", line);
-                    }
-                }
-            }
-
-            int exitCode = process.waitFor();
-            return exitCode == 0;
-
-        } catch (IOException | InterruptedException e) {
-            logger.errorf("Failed to execute OpenRewrite maven command: %s", e.getMessage());
-            return false;
-        }
-    }
-
-    @Deprecated
-    private List<Result> findRecordsMatching(String projectPath, String matchIdToSearch) {
-        List<Result> results = new ArrayList<>();
-        Path openRewriteCsvPath = Paths.get(projectPath, "target", "rewrite", "datatables");
-
-        try {
-            if (!Files.exists(openRewriteCsvPath)) {
-                logger.warnf("Datatables directory does not exist: %s", openRewriteCsvPath);
-                return results;
-            }
-
-            try (Stream<Path> directories = Files.list(openRewriteCsvPath).filter(Files::isDirectory)) {
-                directories.forEach(dateTimeDir -> {
-                    String parentFolderName = dateTimeDir.getFileName().toString();
-
-                    try {
-                        try (Stream<Path> csvFiles = Files.list(dateTimeDir).filter(Files::isRegularFile)
-                                .filter(path -> path.toString().endsWith(".csv"))) {
-
-                            csvFiles.forEach(csvFile -> {
-                                String csvFileName = csvFile.getFileName().toString();
-
-                                try (CSVReader csvReader = new CSVReader(new FileReader(csvFile.toFile()))) {
-                                    List<CsvRecord> records = new CsvToBeanBuilder<CsvRecord>(csvReader)
-                                            .withType(CsvRecord.class).withSkipLines(2).build().parse();
-
-                                    for (int i = 0; i < records.size(); i++) {
-                                        CsvRecord record = records.get(i);
-
-                                        if (record.getMatchId() != null
-                                                && record.getMatchId().equals(matchIdToSearch)) {
-                                            String fileType = record.getType();
-                                            String symbolType = record.getSymbol();
-                                            String pattern = record.getPattern() != null ? record.getPattern() : "N/A";
-
-                                            String result = String.format("%s/%s:%d|%s.%s|%s", parentFolderName,
-                                                    csvFileName, i + 3, pattern, symbolType, fileType);
-
-                                            // TODO: Deprecated the field name as we will use only the result
-                                            results.add(new Result(matchIdToSearch, getScannerType(), result));
-                                            logger.infof("Found match in %s at record %d: %s", csvFile, i + 1, result);
-                                        }
-                                    }
-                                } catch (IOException e) {
-                                    logger.errorf("Error parsing CSV file %s: %s", csvFile, e.getMessage());
-                                }
-                            });
-                        }
-                    } catch (IOException e) {
-                        logger.errorf("Error listing CSV files in directory %s: %s", dateTimeDir, e.getMessage());
-                    }
-                });
-            }
-        } catch (IOException e) {
-            logger.errorf("Error searching for CSV files: %s", e.getMessage());
-            throw new RuntimeException(e);
-        }
-
-        return results;
-    }
 }

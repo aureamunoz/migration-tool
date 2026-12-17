@@ -65,11 +65,11 @@ class ShouldMatchJavaAnnotationWithOr extends BaseRulesTest {
         assertNotNull(matchResults);
 
         // Stream through matchResults to find annotations containing Controller or GetMapping
-        boolean hasControllerAnnotation = matchResults.stream().map(match -> (String) match.result())
-                .anyMatch(result -> result.contains("org.springframework.stereotype.Controller"));
+        boolean hasControllerAnnotation = matchResults.stream().map(BaseRulesTest::annotation)
+                .anyMatch(annotation -> annotation.equals("@Controller"));
 
-        boolean hasGetMappingAnnotation = matchResults.stream().map(match -> (String) match.result())
-                .anyMatch(result -> result.contains("org.springframework.web.bind.annotation.GetMapping"));
+        boolean hasGetMappingAnnotation = matchResults.stream().map(BaseRulesTest::annotation)
+                .anyMatch(annotation -> annotation.startsWith("@GetMapping"));
 
         // Assert that at least one of the required annotations is found
         assertTrue(hasControllerAnnotation || hasGetMappingAnnotation,

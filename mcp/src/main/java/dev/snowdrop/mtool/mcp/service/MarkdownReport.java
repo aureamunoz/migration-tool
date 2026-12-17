@@ -23,10 +23,6 @@ public class MarkdownReport implements ReportGenerator {
 
     public static final String EXTENSION = ".md";
 
-    private static final String PATH_PREFIX = "Path: ";
-    private static final String TEXT_MARKER = "text: ";
-    private static final String DEPENDENCY_SEPARATOR = " | ";
-
     @Override
     public String name() {
         return "Markdown";
@@ -99,8 +95,9 @@ public class MarkdownReport implements ReportGenerator {
                 matches(queries, "java-interface").map(r -> new JavaType(text(r), "interface")))
                 .toList();
 
+        // The FQN tells jakarta.persistence.Entity from javax.persistence.Entity, the simple name when unresolved
         List<Count> annotations = matches(queries, "java-annotation")
-                .map(r -> r.path("name").asText())
+                .map(r -> r.path("fqn").asText(r.path("name").asText()))
                 .collect(Collectors.groupingBy(Function.identity(), TreeMap::new, Collectors.counting()))
                 .entrySet().stream()
                 .map(e -> new Count(e.getKey(), e.getValue()))
@@ -132,7 +129,7 @@ public class MarkdownReport implements ReportGenerator {
 
     /**
      * The results of the matches with the id {@code resultId} (e.g. {@code java-class}), found by the TreeSitter scanner
-     * whose text format is parsed by this report: from any query, inline or of a plan.
+     * whose matches are read by this report: from any query, inline or of a plan.
      */
     private static Stream<JsonNode> matches(List<JsonNode> queries, String resultId) {
         return queries.stream()
@@ -147,29 +144,18 @@ public class MarkdownReport implements ReportGenerator {
         return query.path("id").asText(query.path("query").asText());
     }
 
+    /** The file of the match (its location), relative to the project. */
     private static String filePath(JsonNode result) {
-        return result.isObject() ? result.path("filePath").asText(null) : after(result.asText(), PATH_PREFIX, ",");
+        return result.path("location").path("file").asText(null);
     }
 
-    /** The value after {@code text: }, e.g. the class name or the {@code key=value} property. */
+    /** The text of the match (its location), e.g. the class name or the {@code key=value} property. */
     private static String text(JsonNode result) {
-        String s = result.asText();
-        int i = s.indexOf(TEXT_MARKER);
-        return i < 0 ? "null" : s.substring(i + TEXT_MARKER.length());
+        return result.path("location").path("text").asText("null");
     }
 
+    /** The groupId:artifactId of a dependency match. */
     private static String dependency(JsonNode result) {
-        String s = result.asText();
-        int i = s.indexOf(DEPENDENCY_SEPARATOR);
-        return i < 0 ? "null" : s.substring(i + DEPENDENCY_SEPARATOR.length());
-    }
-
-    /** The value after the leading {@code prefix}, up to {@code end} (excluded) or the end of the string. */
-    private static String after(String s, String prefix, String end) {
-        if (!s.startsWith(prefix) || s.length() == prefix.length()) {
-            return null;
-        }
-        int j = s.indexOf(end, prefix.length());
-        return j < 0 ? s.substring(prefix.length()) : s.substring(prefix.length(), j);
+        return result.path("groupId").asText("null") + ":" + result.path("artifactId").asText("null");
     }
 }

@@ -3,6 +3,7 @@ package dev.snowdrop.mtool.tests.analyze.precondition;
 import dev.snowdrop.mtool.tests.analyze.BaseRulesTest;
 import dev.snowdrop.mtool.model.analyze.Config;
 import dev.snowdrop.mtool.model.analyze.Result;
+import dev.snowdrop.mtool.model.analyze.match.DependencyMatch;
 import dev.snowdrop.mtool.model.analyze.Rule;
 import dev.snowdrop.mtool.scanner.CodeScannerService;
 import dev.snowdrop.mtool.scanner.ScanCommandExecutor;
@@ -64,8 +65,10 @@ class ShouldMatchPreconditionTest extends BaseRulesTest {
         Result match = result.get("spring-boot-parent-precondition-match").getFirst();
         assertNotNull(match);
 
-        String dependencyResult = (String) match.result();
-        assertTrue(dependencyResult.contains("org.springframework.boot:spring-boot-starter-parent:3.5.3"));
+        DependencyMatch dependency = assertInstanceOf(DependencyMatch.class, match.result());
+        assertEquals("org.springframework.boot", dependency.groupId());
+        assertEquals("spring-boot-starter-parent", dependency.artifactId());
+        assertEquals("3.5.3", dependency.version());
     }
 
 }

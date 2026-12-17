@@ -1,6 +1,6 @@
 package dev.snowdrop.mtool.scanner.treesitter;
 
-import dev.snowdrop.mtool.model.analyze.AnnotationInfo;
+import dev.snowdrop.mtool.model.analyze.match.AnnotationMatch;
 import dev.snowdrop.mtool.model.analyze.Config;
 import dev.snowdrop.mtool.model.analyze.Result;
 import dev.snowdrop.mtool.model.parser.Query;
@@ -66,7 +66,7 @@ class TreeSitterQueryScannerTest {
 
         assertEquals(1, matches.size());
         assertEquals("treesitter", matches.get(0).scannerType());
-        assertEquals("Path", ((AnnotationInfo) matches.get(0).result()).name());
+        assertEquals("Path", ((AnnotationMatch) matches.get(0).result()).name());
     }
 
     @Test

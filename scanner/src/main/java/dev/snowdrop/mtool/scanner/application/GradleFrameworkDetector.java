@@ -1,5 +1,7 @@
 package dev.snowdrop.mtool.scanner.application;
 
+import dev.snowdrop.mtool.model.analyze.match.FrameworkMatch;
+import dev.snowdrop.mtool.model.analyze.match.Location;
 import java.nio.file.Path;
 import java.util.ArrayList;
 import java.util.List;
@@ -35,24 +37,13 @@ import dev.snowdrop.mtool.scanner.maven.FrameworkDetector;
 public final class GradleFrameworkDetector {
 
     /**
-     * A framework detected in the project.
-     *
-     * @param name the framework: spring-boot, spring or quarkus
-     * @param version the version of the framework, null when it cannot be found
-     * @param declaration how the framework is declared, e.g. "plugin org.springframework.boot:3.5.9"
-     * @param location the file of the declaration, relative to the project, and its line: e.g. "build.gradle:4"
-     */
-    public record Framework(String name, String version, String declaration, String location) {
-    }
-
-    /**
      * A plugin, BOM or dependency declared in a build file.
      *
      * @param kind plugin, BOM or dependency
      * @param id the id of the plugin, or the groupId:artifactId of the BOM, dependency or plugin artifact
      * @param version null when not declared
      */
-    private record Declaration(String kind, String id, String version, String location) {
+    private record Declaration(String kind, String id, String version, Location location) {
 
         String describe() {
             return kind + " " + id + (version == null ? "" : ":" + version);
@@ -86,15 +77,15 @@ public final class GradleFrameworkDetector {
      */
     public static GradleFrameworkDetector read(Path projectDir) {
         GradleFrameworkDetector detector = new GradleFrameworkDetector();
-        GradleBuildFiles.read(projectDir).forEach(line -> detector.parse(line.text(), line.location()));
+        GradleBuildFiles.read(projectDir).forEach(line -> detector.parse(line.text(), Location.of(line.file(), line.number())));
         return detector;
     }
 
     /**
      * The frameworks detected in the project, in the order of {@link FrameworkDetector#FRAMEWORKS}.
      */
-    public List<Framework> detect() {
-        List<Framework> frameworks = new ArrayList<>();
+    public List<FrameworkMatch> detect() {
+        List<FrameworkMatch> frameworks = new ArrayList<>();
         for (String name : FrameworkDetector.FRAMEWORKS) {
             detect(name).ifPresent(frameworks::add);
         }
@@ -104,7 +95,7 @@ public final class GradleFrameworkDetector {
     /**
      * The framework {@code name} if it is detected in the project.
      */
-    public Optional<Framework> detect(String name) {
+    public Optional<FrameworkMatch> detect(String name) {
         return switch (name) {
             case FrameworkDetector.SPRING_BOOT -> springBoot();
             case FrameworkDetector.SPRING -> spring();
@@ -113,7 +104,7 @@ public final class GradleFrameworkDetector {
         };
     }
 
-    private Optional<Framework> springBoot() {
+    private Optional<FrameworkMatch> springBoot() {
         return framework(FrameworkDetector.SPRING_BOOT,
                 matching(plugins, id -> id.equals("org.springframework.boot")
                         || id.equals("org.springframework.boot:spring-boot-gradle-plugin")),
@@ -121,19 +112,19 @@ public final class GradleFrameworkDetector {
                 matching(dependencies, id -> id.startsWith("org.springframework.boot:")));
     }
 
-    private Optional<Framework> spring() {
-        Optional<Framework> spring = framework(FrameworkDetector.SPRING,
+    private Optional<FrameworkMatch> spring() {
+        Optional<FrameworkMatch> spring = framework(FrameworkDetector.SPRING,
                 matching(boms, id -> id.equals("org.springframework:spring-framework-bom")),
                 matching(dependencies, id -> id.startsWith("org.springframework:")));
         if (spring.isPresent()) {
             return spring;
         }
         // A Spring Boot application uses the Spring Framework, whose version is managed by Spring Boot: unknown here
-        return springBoot().map(sb -> new Framework(FrameworkDetector.SPRING, null,
-                "via " + FrameworkDetector.SPRING_BOOT + " (" + sb.declaration() + ")", sb.location()));
+        return springBoot().map(sb -> new FrameworkMatch(FrameworkDetector.SPRING, null, sb.location(),
+                "via " + FrameworkDetector.SPRING_BOOT + " (" + sb.description() + ")"));
     }
 
-    private Optional<Framework> quarkus() {
+    private Optional<FrameworkMatch> quarkus() {
         return framework(FrameworkDetector.QUARKUS,
                 matching(boms, id -> id.equals("io.quarkus.platform:quarkus-bom") || id.equals("io.quarkus:quarkus-bom")),
                 matching(plugins, id -> id.equals("io.quarkus") || id.equals("io.quarkus:gradle-application-plugin")),
@@ -144,7 +135,7 @@ public final class GradleFrameworkDetector {
      * The framework declared by the first declaration, in the order of the lists, with the first version found.
      */
     @SafeVarargs
-    private static Optional<Framework> framework(String name, List<Declaration>... declarations) {
+    private static Optional<FrameworkMatch> framework(String name, List<Declaration>... declarations) {
         List<Declaration> all = new ArrayList<>();
         for (List<Declaration> list : declarations) {
             all.addAll(list);
@@ -154,14 +145,14 @@ public final class GradleFrameworkDetector {
         }
         Declaration first = all.get(0);
         String version = all.stream().map(Declaration::version).filter(Objects::nonNull).findFirst().orElse(null);
-        return Optional.of(new Framework(name, version, first.describe(), first.location()));
+        return Optional.of(new FrameworkMatch(name, version, first.location(), first.describe()));
     }
 
     private static List<Declaration> matching(List<Declaration> declarations, Predicate<String> id) {
         return declarations.stream().filter(d -> id.test(d.id())).toList();
     }
 
-    private void parse(String resolved, String location) {
+    private void parse(String resolved, Location location) {
 
         Matcher plugin = PLUGIN_ID.matcher(resolved);
         if (plugin.find()) {

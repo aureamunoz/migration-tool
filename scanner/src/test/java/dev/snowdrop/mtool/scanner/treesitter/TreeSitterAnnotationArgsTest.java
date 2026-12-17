@@ -1,6 +1,6 @@
 package dev.snowdrop.mtool.scanner.treesitter;
 
-import dev.snowdrop.mtool.model.analyze.AnnotationInfo;
+import dev.snowdrop.mtool.model.analyze.match.AnnotationMatch;
 import dev.snowdrop.mtool.model.analyze.Config;
 import dev.snowdrop.mtool.model.analyze.Result;
 import dev.snowdrop.mtool.model.parser.Query;
@@ -57,18 +57,18 @@ class TreeSitterAnnotationArgsTest {
 
         assertEquals(3, matches.size(), "Expected 3 annotations: @Entity, @Table(...), @Id");
 
-        assertTrue(matches.stream().allMatch(r -> r.result() instanceof AnnotationInfo));
+        assertTrue(matches.stream().allMatch(r -> r.result() instanceof AnnotationMatch));
 
-        AnnotationInfo entity = (AnnotationInfo) matches.get(0).result();
+        AnnotationMatch entity = (AnnotationMatch) matches.get(0).result();
         assertEquals("Entity", entity.name());
         assertTrue(entity.arguments().isEmpty());
 
-        AnnotationInfo table = (AnnotationInfo) matches.get(1).result();
+        AnnotationMatch table = (AnnotationMatch) matches.get(1).result();
         assertEquals("Table", table.name());
         assertTrue(table.hasArgument("name", "TableNames.ORDERS"));
         assertEquals("TableNames.ORDERS", table.getArgument("name"));
 
-        AnnotationInfo id = (AnnotationInfo) matches.get(2).result();
+        AnnotationMatch id = (AnnotationMatch) matches.get(2).result();
         assertEquals("Id", id.name());
         assertTrue(id.arguments().isEmpty());
     }

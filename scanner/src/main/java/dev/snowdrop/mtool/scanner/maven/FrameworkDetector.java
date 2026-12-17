@@ -1,5 +1,9 @@
 package dev.snowdrop.mtool.scanner.maven;
 
+import java.util.function.Function;
+import dev.snowdrop.mtool.model.analyze.match.FrameworkMatch;
+import dev.snowdrop.mtool.model.analyze.match.Location;
+import dev.snowdrop.mtool.model.analyze.match.Match;
 import java.util.ArrayList;
 import java.util.List;
 import java.util.Map;
@@ -35,17 +39,6 @@ public class FrameworkDetector {
     public static final List<String> FRAMEWORKS = List.of(SPRING_BOOT, SPRING, QUARKUS);
 
     /**
-     * A framework detected in the project.
-     *
-     * @param name the framework: spring-boot, spring or quarkus
-     * @param version the version of the framework, null when it cannot be found
-     * @param declaration how the framework is declared, e.g. "parent org.springframework.boot:spring-boot-starter-parent:3.5.3"
-     * @param location the location of the declaration in the pom.xml of the project
-     */
-    public record Framework(String name, String version, String declaration, InputLocation location) {
-    }
-
-    /**
      * An element of the raw model which declares a framework.
      */
     private record Declaration(String kind, String groupId, String artifactId, String version, InputLocation location) {
@@ -57,21 +50,35 @@ public class FrameworkDetector {
 
     private final Model rawModel;
     private final Model effectiveModel;
+    private final Function<InputLocation, Location> locator;
 
     /**
      * @param rawModel the model of the pom.xml as written, read with the locations
      * @param effectiveModel the effective model, null when it cannot be built
+     * @param locator converts a location of the model, e.g. to pom.xml:4:11
      */
-    public FrameworkDetector(Model rawModel, Model effectiveModel) {
+    public FrameworkDetector(Model rawModel, Model effectiveModel, Function<InputLocation, Location> locator) {
         this.rawModel = Objects.requireNonNull(rawModel);
         this.effectiveModel = effectiveModel;
+        this.locator = Objects.requireNonNull(locator);
+    }
+
+    /**
+     * The match for a query: without version for {@code framework}, with the version ({@link Match#UNKNOWN} when it cannot be
+     * found) for {@code framework.version}.
+     *
+     * @param framework a detected framework, its version null when it cannot be found
+     */
+    public static FrameworkMatch forQuery(FrameworkMatch framework, boolean withVersion) {
+        String version = withVersion ? Objects.requireNonNullElse(framework.version(), Match.UNKNOWN) : null;
+        return new FrameworkMatch(framework.name(), version, framework.location(), framework.description());
     }
 
     /**
      * The frameworks detected in the project, in the order of {@link #FRAMEWORKS}.
      */
-    public List<Framework> detect() {
-        List<Framework> frameworks = new ArrayList<>();
+    public List<FrameworkMatch> detect() {
+        List<FrameworkMatch> frameworks = new ArrayList<>();
         for (String name : FRAMEWORKS) {
             detect(name).ifPresent(frameworks::add);
         }
@@ -81,7 +88,7 @@ public class FrameworkDetector {
     /**
      * The framework {@code name} if it is detected in the project.
      */
-    public Optional<Framework> detect(String name) {
+    public Optional<FrameworkMatch> detect(String name) {
         return switch (name) {
             case SPRING_BOOT -> springBoot();
             case SPRING -> spring();
@@ -90,7 +97,7 @@ public class FrameworkDetector {
         };
     }
 
-    private Optional<Framework> springBoot() {
+    private Optional<FrameworkMatch> springBoot() {
         Optional<Declaration> declaration = first(
                 // Any Spring Boot parent: spring-boot-starter-parent, or spring-boot-dependencies used as the parent
                 parent(p -> "org.springframework.boot".equals(p.getGroupId())),
@@ -100,20 +107,20 @@ public class FrameworkDetector {
         return declaration.map(d -> framework(SPRING_BOOT, d, "org.springframework.boot", "spring-boot"));
     }
 
-    private Optional<Framework> spring() {
+    private Optional<FrameworkMatch> spring() {
         // A Spring Boot application uses the Spring Framework, whose version is managed by Spring Boot
         Optional<Declaration> declaration = first(
                 dependency(d -> "org.springframework".equals(d.getGroupId())),
                 bomImport(d -> is(d.getGroupId(), d.getArtifactId(), "org.springframework", "spring-framework-bom")));
         if (declaration.isEmpty()) {
-            return springBoot().map(sb -> new Framework(SPRING,
+            return springBoot().map(sb -> new FrameworkMatch(SPRING,
                     managedVersion("org.springframework", "spring-core").orElse(null),
-                    "via " + SPRING_BOOT + " (" + sb.declaration() + ")", sb.location()));
+                    sb.location(), "via " + SPRING_BOOT + " (" + sb.description() + ")"));
         }
         return declaration.map(d -> framework(SPRING, d, "org.springframework", "spring-core"));
     }
 
-    private Optional<Framework> quarkus() {
+    private Optional<FrameworkMatch> quarkus() {
         Optional<Declaration> declaration = first(
                 bomImport(d -> "quarkus-bom".equals(d.getArtifactId())
                         && ("io.quarkus.platform".equals(d.getGroupId()) || "io.quarkus".equals(d.getGroupId()))),
@@ -130,10 +137,10 @@ public class FrameworkDetector {
      * be resolved from the pom.xml (e.g. defined by a parent which is not available, or ${revision}): the declaration
      * keeps the unresolved value to show why.
      */
-    private Framework framework(String name, Declaration declaration, String markerGroupId, String markerArtifactId) {
+    private FrameworkMatch framework(String name, Declaration declaration, String markerGroupId, String markerArtifactId) {
         String version = managedVersion(markerGroupId, markerArtifactId)
                 .orElseGet(() -> isResolved(declaration.version()) ? declaration.version() : null);
-        return new Framework(name, version, declaration.describe(), declaration.location());
+        return new FrameworkMatch(name, version, locator.apply(declaration.location()), declaration.describe());
     }
 
     /**

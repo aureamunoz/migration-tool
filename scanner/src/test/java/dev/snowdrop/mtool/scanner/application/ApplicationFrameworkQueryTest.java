@@ -244,9 +244,9 @@ class ApplicationFrameworkQueryTest {
                 </project>
                 """);
         assertEquals(
-                List.of("spring-boot:3.5.3 | pom.xml:4 | parent org.springframework.boot:spring-boot-starter-parent:3.5.3"),
+                List.of("spring-boot:3.5.3 | pom.xml:4:11 | parent org.springframework.boot:spring-boot-starter-parent:3.5.3"),
                 query(named(FRAMEWORK_VERSION, "spring-boot")));
-        assertEquals(List.of("spring-boot | pom.xml:4 | parent org.springframework.boot:spring-boot-starter-parent:3.5.3"),
+        assertEquals(List.of("spring-boot | pom.xml:4:11 | parent org.springframework.boot:spring-boot-starter-parent:3.5.3"),
                 query(named(FRAMEWORK, "Spring-Boot")));
     }
 
@@ -268,7 +268,7 @@ class ApplicationFrameworkQueryTest {
                 """);
         write("build.gradle", PETCLINIC_GRADLE);
         assertEquals(List.of(
-                "spring-boot | pom.xml:4 | parent org.springframework.boot:spring-boot-starter-parent:3.5.3",
+                "spring-boot | pom.xml:4:11 | parent org.springframework.boot:spring-boot-starter-parent:3.5.3",
                 "spring-boot | build.gradle:4 | plugin org.springframework.boot:3.5.9"),
                 query(named(FRAMEWORK, "spring-boot")));
     }

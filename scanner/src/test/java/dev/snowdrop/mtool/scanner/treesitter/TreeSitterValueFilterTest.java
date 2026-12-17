@@ -1,6 +1,6 @@
 package dev.snowdrop.mtool.scanner.treesitter;
 
-import dev.snowdrop.mtool.model.analyze.AnnotationInfo;
+import dev.snowdrop.mtool.model.analyze.match.AnnotationMatch;
 import dev.snowdrop.mtool.model.analyze.Config;
 import dev.snowdrop.mtool.model.analyze.Result;
 import dev.snowdrop.mtool.model.parser.Query;
@@ -147,8 +147,8 @@ class TreeSitterValueFilterTest {
         return scanner.scansCodeFor(config, new Query("java", symbol, "find", Map.of("name", value)));
     }
 
-    private static List<AnnotationInfo> annotations(String value) {
-        return scan("annotation", value).stream().map(r -> (AnnotationInfo) r.result()).toList();
+    private static List<AnnotationMatch> annotations(String value) {
+        return scan("annotation", value).stream().map(r -> (AnnotationMatch) r.result()).toList();
     }
 
     private static List<String> texts(String symbol, String value) {
@@ -203,9 +203,9 @@ class TreeSitterValueFilterTest {
 
         @Test
         void simpleName() {
-            List<AnnotationInfo> found = annotations("RestController");
+            List<AnnotationMatch> found = annotations("RestController");
             assertEquals(1, found.size());
-            assertTrue(found.get(0).filePath().endsWith("TaskController.java"));
+            assertTrue(found.get(0).location().file().endsWith("TaskController.java"));
         }
 
         @Test
@@ -216,9 +216,9 @@ class TreeSitterValueFilterTest {
         @Test
         void simpleNameIsNotAPrefix() {
             // 'Controller' must not match @RestController, only the FQN-written @Controller of FqnController
-            List<AnnotationInfo> found = annotations("Controller");
+            List<AnnotationMatch> found = annotations("Controller");
             assertEquals(1, found.size());
-            assertTrue(found.get(0).filePath().endsWith("FqnController.java"));
+            assertTrue(found.get(0).location().file().endsWith("FqnController.java"));
         }
 
         @Test
@@ -229,37 +229,37 @@ class TreeSitterValueFilterTest {
 
         @Test
         void fqnNeedsTheImport() {
-            List<AnnotationInfo> found = annotations("org.springframework.scheduling.annotation.Scheduled");
+            List<AnnotationMatch> found = annotations("org.springframework.scheduling.annotation.Scheduled");
             assertEquals(1, found.size());
-            assertTrue(found.get(0).filePath().endsWith("TaskController.java"));
+            assertTrue(found.get(0).location().file().endsWith("TaskController.java"));
         }
 
         @Test
         void fqnWithAWildcardImport() {
-            List<AnnotationInfo> found = annotations("jakarta.persistence.Entity");
+            List<AnnotationMatch> found = annotations("jakarta.persistence.Entity");
             assertEquals(1, found.size());
-            assertTrue(found.get(0).filePath().endsWith("Task.java"));
+            assertTrue(found.get(0).location().file().endsWith("Task.java"));
         }
 
         @Test
         void fqnSeparatesJavaxFromJakarta() {
-            List<AnnotationInfo> found = annotations("javax.persistence.Entity");
+            List<AnnotationMatch> found = annotations("javax.persistence.Entity");
             assertEquals(1, found.size());
-            assertTrue(found.get(0).filePath().endsWith("LegacyTask.java"));
+            assertTrue(found.get(0).location().file().endsWith("LegacyTask.java"));
         }
 
         @Test
         void fqnWrittenInTheCode() {
-            List<AnnotationInfo> found = annotations("org.springframework.stereotype.Controller");
+            List<AnnotationMatch> found = annotations("org.springframework.stereotype.Controller");
             assertEquals(1, found.size());
-            assertTrue(found.get(0).filePath().endsWith("FqnController.java"));
+            assertTrue(found.get(0).location().file().endsWith("FqnController.java"));
         }
 
         @Test
         void fqnWrittenInTheCodeKeepsItsSimpleName() {
             // parseAnnotationNode only reads 'identifier' children: an annotation written with its FQN
             // ('scoped_identifier') must not get an empty name
-            List<AnnotationInfo> found = annotations("org.springframework.stereotype.Controller");
+            List<AnnotationMatch> found = annotations("org.springframework.stereotype.Controller");
             assertEquals(1, found.size());
             assertEquals("Controller", found.get(0).name());
         }
@@ -269,9 +269,9 @@ class TreeSitterValueFilterTest {
             // Independent of the filter: parseAnnotationNode only reads 'identifier' children, while an annotation
             // written with its FQN has a 'scoped_identifier'
             Config config = new Config(appDir.toString(), null, null, null, false, null, "treesitter", null);
-            List<AnnotationInfo> found = scanner.scansCodeFor(config, new Query("java", "annotation", "find all", Map.of()))
-                    .stream().map(r -> (AnnotationInfo) r.result())
-                    .filter(a -> a.filePath().endsWith("FqnController.java")).toList();
+            List<AnnotationMatch> found = scanner.scansCodeFor(config, new Query("java", "annotation", "find all", Map.of()))
+                    .stream().map(r -> (AnnotationMatch) r.result())
+                    .filter(a -> a.location().file().endsWith("FqnController.java")).toList();
             assertEquals(1, found.size());
             assertEquals("Controller", found.get(0).name());
         }

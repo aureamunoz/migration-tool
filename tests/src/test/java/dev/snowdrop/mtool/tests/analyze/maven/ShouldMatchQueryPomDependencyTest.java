@@ -3,6 +3,7 @@ package dev.snowdrop.mtool.tests.analyze.maven;
 import dev.snowdrop.mtool.tests.analyze.BaseRulesTest;
 import dev.snowdrop.mtool.model.analyze.Config;
 import dev.snowdrop.mtool.model.analyze.Result;
+import dev.snowdrop.mtool.model.analyze.match.DependencyMatch;
 import dev.snowdrop.mtool.model.analyze.Rule;
 import dev.snowdrop.mtool.scanner.CodeScannerService;
 import dev.snowdrop.mtool.scanner.ScanCommandExecutor;
@@ -64,8 +65,10 @@ class ShouldMatchQueryPomDependencyTest extends BaseRulesTest {
         Result match = result.get("pom-dependency").getFirst();
         assertNotNull(match);
 
-        String dependencyResult = (String) match.result();
-        assertEquals(true, dependencyResult.contains("org.springframework.boot:spring-boot-starter-web"));
+        DependencyMatch dependency = assertInstanceOf(DependencyMatch.class, match.result());
+        assertEquals("org.springframework.boot", dependency.groupId());
+        assertEquals("spring-boot-starter-web", dependency.artifactId());
+        assertEquals("pom.xml", dependency.location().file());
     }
 
 }

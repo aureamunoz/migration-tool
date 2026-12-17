@@ -40,9 +40,16 @@ final class GradleBuildFiles {
      *
      * @param text the line without comment, its properties resolved (an unknown property is kept as is)
      * @param file the build file, relative to the project, e.g. "build.gradle"
-     * @param location the file and the line, e.g. "build.gradle:4"
+     * @param number the number of the line, 1-based
      */
-    record Line(String text, String file, String location) {
+    record Line(String text, String file, int number) {
+
+        /**
+         * @return the file and the line, e.g. "build.gradle:4"
+         */
+        String location() {
+            return file + ":" + number;
+        }
     }
 
     // ext.name = 'v' | ext['name'] = 'v' | extra["name"] = "v" | def name = 'v' | val name = "v"
@@ -88,7 +95,7 @@ final class GradleBuildFiles {
             String name = projectDir.relativize(file).toString();
             List<String> lines = contents.getOrDefault(file, List.of());
             for (int i = 0; i < lines.size(); i++) {
-                result.add(new Line(resolve(lines.get(i), properties), name, name + ":" + (i + 1)));
+                result.add(new Line(resolve(lines.get(i), properties), name, i + 1));
             }
         }
         return result;

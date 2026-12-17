@@ -56,7 +56,10 @@ public final class JavaTypeExtractor {
         return declarations;
     }
 
-    private static JavaTypeKind nodeTypeToKind(String nodeType) {
+    /**
+     * The kind of a type declaration node, null when the node does not declare a type.
+     */
+    public static JavaTypeKind nodeTypeToKind(String nodeType) {
         return switch (nodeType) {
             case "class_declaration" -> JavaTypeKind.CLASS;
             case "interface_declaration" -> JavaTypeKind.INTERFACE;
@@ -158,7 +161,10 @@ public final class JavaTypeExtractor {
         };
     }
 
-    private static String extractSuperclass(TreeSitterNode node, String source) {
+    /**
+     * The superclass of a type declaration node, as written: null when it does not declare one.
+     */
+    public static String extractSuperclass(TreeSitterNode node, String source) {
         TreeSitterNode superNode = findNamedChild(node, "superclass");
         if (superNode == null) {
             return null;
@@ -167,7 +173,10 @@ public final class JavaTypeExtractor {
         return typeId != null ? typeId.text(source) : null;
     }
 
-    private static List<String> extractInterfaces(TreeSitterNode node, String source, JavaTypeKind kind) {
+    /**
+     * The interfaces implemented (extended by an interface) by a type declaration node, as written.
+     */
+    public static List<String> extractInterfaces(TreeSitterNode node, String source, JavaTypeKind kind) {
         String childType = kind == JavaTypeKind.INTERFACE ? "extends_interfaces" : "super_interfaces";
         TreeSitterNode ifacesNode = findNamedChild(node, childType);
         if (ifacesNode == null) {
@@ -292,7 +301,7 @@ public final class JavaTypeExtractor {
         return new AnnotationInfo(ann.name(), ann.arguments(), "", ann.startRow() + 1, ann.startColumn() + 1);
     }
 
-    static TreeSitterNode findNamedChild(TreeSitterNode node, String type) {
+    public static TreeSitterNode findNamedChild(TreeSitterNode node, String type) {
         for (int i = 0; i < node.namedChildCount(); i++) {
             TreeSitterNode child = node.namedChild(i);
             if (type.equals(child.type())) {

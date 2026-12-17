@@ -66,11 +66,11 @@ class ShouldNotMatchJavaAnnotationWithOr extends BaseRulesTest {
             assertNotNull(matchResults);
 
             // Stream through matchResults to verify no matches for invalid annotations
-            boolean hasInvalidControllerAnnotation = matchResults.stream().map(match -> (String) match.result())
-                    .anyMatch(csvRecord -> csvRecord.contains("org.springframework.stereotype.Controllerr"));
+            boolean hasInvalidControllerAnnotation = matchResults.stream().map(BaseRulesTest::annotation)
+                    .anyMatch(annotation -> annotation.contains("Controllerr"));
 
-            boolean hasInvalidGetMappingAnnotation = matchResults.stream().map(match -> (String) match.result())
-                    .anyMatch(csvRecord -> csvRecord.contains("org.springframework.web.bind.annotation.GetMappinggg"));
+            boolean hasInvalidGetMappingAnnotation = matchResults.stream().map(BaseRulesTest::annotation)
+                    .anyMatch(annotation -> annotation.contains("GetMappinggg"));
 
             // Assert that no invalid annotations are found
             assertFalse(hasInvalidControllerAnnotation, "Should not find matches for invalid annotation 'Controllerr'");

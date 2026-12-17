@@ -9,7 +9,10 @@ import java.util.Map;
 
 import dev.snowdrop.mtool.model.analyze.Config;
 import dev.snowdrop.mtool.model.analyze.Result;
-import dev.snowdrop.mtool.model.application.JavaVersion;
+import dev.snowdrop.mtool.model.analyze.match.JavaVersionMatch;
+import dev.snowdrop.mtool.model.analyze.match.Location;
+import dev.snowdrop.mtool.model.analyze.match.Match;
+import dev.snowdrop.mtool.model.analyze.match.Position;
 import dev.snowdrop.mtool.model.parser.Query;
 import dev.snowdrop.mtool.scanner.ScannerSpiRegistry;
 import dev.snowdrop.mtool.scanner.maven.MavenQueryScanner;
@@ -18,6 +21,7 @@ import org.junit.jupiter.api.Test;
 import org.junit.jupiter.api.io.TempDir;
 
 import static org.junit.jupiter.api.Assertions.assertEquals;
+import static org.junit.jupiter.api.Assertions.assertInstanceOf;
 import static org.junit.jupiter.api.Assertions.assertNull;
 import static org.junit.jupiter.api.Assertions.assertTrue;
 
@@ -54,7 +58,8 @@ class ApplicationJavaVersionQueryTest {
             assertEquals("application-java.version", r.id());
             assertEquals("application", r.scannerType());
         });
-        return results.stream().map(r -> String.valueOf(r.result())).toList();
+        // The match is typed, the strings below are its toString()
+        return results.stream().map(r -> assertInstanceOf(JavaVersionMatch.class, r.result()).toString()).toList();
     }
 
     private static Query version(String version) {
@@ -94,7 +99,7 @@ class ApplicationJavaVersionQueryTest {
                   </properties>
                 </project>
                 """);
-        assertEquals(List.of("21 | pom.xml:12 | property maven.compiler.release=${java.version} → java.version=21"),
+        assertEquals(List.of("21 | pom.xml:12:19 | property maven.compiler.release=${java.version} → java.version=21"),
                 query(JAVA_VERSION));
     }
 
@@ -114,7 +119,7 @@ class ApplicationJavaVersionQueryTest {
                   <artifactId>app</artifactId>
                 </project>
                 """);
-        assertEquals(List.of("17 | spring-boot-starter-parent-3.5.3.pom:11 | property maven.compiler.release=${java.version}"
+        assertEquals(List.of("17 | spring-boot-starter-parent-3.5.3.pom:11:19 | property maven.compiler.release=${java.version}"
                 + " → java.version=17"), query(JAVA_VERSION));
     }
 
@@ -137,7 +142,7 @@ class ApplicationJavaVersionQueryTest {
                   </properties>
                 </project>
                 """);
-        assertEquals(List.of("17 | pom.xml:12 | property maven.compiler.release=17"), query(JAVA_VERSION));
+        assertEquals(List.of("17 | pom.xml:12:29 | property maven.compiler.release=17"), query(JAVA_VERSION));
     }
 
     @Test
@@ -149,7 +154,7 @@ class ApplicationJavaVersionQueryTest {
                     <maven.compiler.release>21</maven.compiler.release>
                   </properties>
                 """));
-        assertEquals(List.of("21 | pom.xml:10 | property maven.compiler.release=21"), query(JAVA_VERSION));
+        assertEquals(List.of("21 | pom.xml:10:29 | property maven.compiler.release=21"), query(JAVA_VERSION));
     }
 
     @Test
@@ -170,7 +175,7 @@ class ApplicationJavaVersionQueryTest {
                     </plugins>
                   </build>
                 """));
-        assertEquals(List.of("17 | pom.xml:16 | maven-compiler-plugin <release>17</release>"), query(JAVA_VERSION));
+        assertEquals(List.of("17 | pom.xml:16:20 | maven-compiler-plugin <release>17</release>"), query(JAVA_VERSION));
     }
 
     @Test
@@ -191,7 +196,7 @@ class ApplicationJavaVersionQueryTest {
                     </pluginManagement>
                   </build>
                 """));
-        assertEquals(List.of("8 | pom.xml:13 | maven-compiler-plugin <source>1.8</source>"), query(JAVA_VERSION));
+        assertEquals(List.of("8 | pom.xml:13:21 | maven-compiler-plugin <source>1.8</source>"), query(JAVA_VERSION));
     }
 
     @Test
@@ -203,7 +208,7 @@ class ApplicationJavaVersionQueryTest {
                     <maven.compiler.target>${java.version}</maven.compiler.target>
                   </properties>
                 """));
-        assertEquals(List.of("11 | pom.xml:8 | property maven.compiler.source=${java.version} → java.version=11"),
+        assertEquals(List.of("11 | pom.xml:8:19 | property maven.compiler.source=${java.version} → java.version=11"),
                 query(JAVA_VERSION));
     }
 
@@ -335,7 +340,7 @@ class ApplicationJavaVersionQueryTest {
                 """));
         write("build.gradle", "java { toolchain { languageVersion = JavaLanguageVersion.of(17) } }\n");
         assertEquals(List.of(
-                "21 | pom.xml:8 | property maven.compiler.release=21",
+                "21 | pom.xml:8:29 | property maven.compiler.release=21",
                 "17 | build.gradle:1 | JavaLanguageVersion.of(17)"), query(JAVA_VERSION));
         assertEquals(List.of("17 | build.gradle:1 | JavaLanguageVersion.of(17)"), query(version("17")));
     }
@@ -355,11 +360,44 @@ class ApplicationJavaVersionQueryTest {
     }
 
     @Test
+    void typedLocation() throws IOException {
+        // Maven: the line and the column of the value (the column after the opening tag), the description apart
+        write("pom.xml", pom("""
+                  <properties>
+                    <maven.compiler.release>21</maven.compiler.release>
+                  </properties>
+                """));
+        JavaVersionMatch maven = assertInstanceOf(JavaVersionMatch.class,
+                scanner.scansCodeFor(config(), JAVA_VERSION).get(0).result());
+        assertEquals("21", maven.version());
+        assertEquals(new Location("pom.xml", new Position(8, 29), null), maven.location());
+        assertEquals("property maven.compiler.release=21", maven.description());
+    }
+
+    @Test
+    void typedLocationGradle() throws IOException {
+        // Gradle: the line only; the file only when not set
+        write("build.gradle", "java {\n  toolchain.languageVersion = JavaLanguageVersion.of(17)\n}\n");
+        JavaVersionMatch set = assertInstanceOf(JavaVersionMatch.class,
+                scanner.scansCodeFor(config(), JAVA_VERSION).get(0).result());
+        assertEquals(Location.of("build.gradle", 2), set.location());
+        write("build.gradle", "plugins { id 'java' }\n");
+        JavaVersionMatch notSet = assertInstanceOf(JavaVersionMatch.class,
+                scanner.scansCodeFor(config(), JAVA_VERSION).get(0).result());
+        assertEquals(Location.of("build.gradle"), notSet.location());
+        assertEquals(Match.UNKNOWN, notSet.version());
+    }
+
+    private Config config() {
+        return new Config(app.toString(), null, null, null, false, null, "treesitter", null);
+    }
+
+    @Test
     void normalize() {
-        assertEquals("8", JavaVersion.normalize("1.8"));
-        assertEquals("8", JavaVersion.normalize("1_8"));
-        assertEquals("17", JavaVersion.normalize(" 17 "));
-        assertNull(JavaVersion.normalize(null));
+        assertEquals("8", JavaVersionMatch.normalize("1.8"));
+        assertEquals("8", JavaVersionMatch.normalize("1_8"));
+        assertEquals("17", JavaVersionMatch.normalize(" 17 "));
+        assertNull(JavaVersionMatch.normalize(null));
     }
 
     @Test

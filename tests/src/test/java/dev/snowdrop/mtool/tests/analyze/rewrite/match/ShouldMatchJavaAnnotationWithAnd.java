@@ -64,18 +64,12 @@ class ShouldMatchJavaAnnotationWithAnd extends BaseRulesTest {
         Result match = result.get("annotation-and-annotation-match").get(0);
         assertNotNull(match);
 
-        String csvRecord = (String) match.result();
-        assertEquals(true, csvRecord.contains("org.springframework.stereotype.Controller"));
-        assertEquals(true, csvRecord.contains("dev.snowdrop.openrewrite.java.table.AnnotationsReport.csv"));
-        assertEquals(true, csvRecord.contains("JAVA.ANNOTATION"));
+        assertEquals("@Controller", annotation(match));
 
         match = result.get("annotation-and-annotation-match").get(1);
         assertNotNull(match);
 
-        csvRecord = (String) match.result();
-        assertEquals(true, csvRecord.contains("org.springframework.web.bind.annotation.GetMapping"));
-        assertEquals(true, csvRecord.contains("dev.snowdrop.openrewrite.java.table.AnnotationsReport.csv"));
-        assertEquals(true, csvRecord.contains("JAVA.ANNOTATION"));
+        assertTrue(annotation(match).startsWith("@GetMapping"), annotation(match));
     }
 
 }

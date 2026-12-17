@@ -3,26 +3,26 @@ package dev.snowdrop.mtool.scanner.application;
 import java.nio.file.Path;
 import java.util.ArrayList;
 import java.util.List;
-import java.util.Objects;
 import java.util.Set;
 
 import dev.snowdrop.mtool.model.analyze.Config;
 import dev.snowdrop.mtool.model.analyze.Result;
 import dev.snowdrop.mtool.model.analyze.ScannerType;
+import dev.snowdrop.mtool.model.analyze.match.BuildToolMatch;
+import dev.snowdrop.mtool.model.analyze.match.FrameworkMatch;
 import dev.snowdrop.mtool.model.parser.Query;
-import dev.snowdrop.mtool.model.application.BuildTool;
 import dev.snowdrop.mtool.scanner.QueryScanner;
 import dev.snowdrop.mtool.scanner.maven.FrameworkDetector;
 import dev.snowdrop.mtool.scanner.maven.JavaVersionDetector;
 import dev.snowdrop.mtool.scanner.maven.MavenQueryScanner;
-import dev.snowdrop.mtool.model.application.JavaVersion;
+import dev.snowdrop.mtool.model.analyze.match.JavaVersionMatch;
 import org.jboss.logging.Logger;
 
 /**
  * Scanner of the facts about the application, whatever its build file: the queries {@code application.<symbol>}.
  * <ul>
- * <li>{@code find application.buildtool}: the build tool(s) of the project, e.g. {@code Maven:3.9.4}
- * ({@code Maven:unknown} without wrapper), see {@link BuildToolDetector}. Filter by name, case-insensitive:
+ * <li>{@code find application.buildtool}: the build tool(s) of the project as a {@link BuildToolMatch}, e.g.
+ * {@code Maven:3.9.4} ({@code Maven:unknown} without wrapper), see {@link BuildToolDetector}. Filter by name, case-insensitive:
  * {@code find application.buildtool is 'Maven'}</li>
  * <li>{@code find application.framework}: the frameworks (spring-boot, spring, quarkus) used by the project and where
  * they are declared, e.g. {@code spring-boot | build.gradle:4 | plugin org.springframework.boot:3.5.9}</li>
@@ -47,7 +47,6 @@ public class ApplicationQueryScanner implements QueryScanner {
     static final String FRAMEWORK = "framework";
     static final String FRAMEWORK_VERSION = "framework.version";
     static final String JAVA_VERSION = "java.version";
-    static final String UNKNOWN_VERSION = "unknown";
 
     private final MavenQueryScanner mavenScanner;
 
@@ -89,12 +88,11 @@ public class ApplicationQueryScanner implements QueryScanner {
     private List<Result> buildTools(Config config, Query query) {
         String name = query.keyValues().get("name");
         List<Result> results = new ArrayList<>();
-        for (BuildTool buildTool : BuildToolDetector.detect(Path.of(config.appPath()))) {
-            if (name != null && !name.isBlank() && !buildTool.type().name().equalsIgnoreCase(name.trim())) {
+        for (BuildToolMatch buildTool : BuildToolDetector.detect(Path.of(config.appPath()))) {
+            if (name != null && !name.isBlank() && !buildTool.name().name().equalsIgnoreCase(name.trim())) {
                 continue;
             }
-            String result = buildTool.type() + ":" + Objects.requireNonNullElse(buildTool.version(), UNKNOWN_VERSION);
-            results.add(new Result(query.fileType() + "-" + query.symbol(), getScannerType(), result));
+            results.add(new Result(query.fileType() + "-" + query.symbol(), getScannerType(), buildTool));
         }
         logger.infof("Found %d build tool(s) in %s", results.size(), config.appPath());
         return results;
@@ -104,8 +102,8 @@ public class ApplicationQueryScanner implements QueryScanner {
         String id = query.fileType() + "-" + query.symbol();
         String expected = query.keyValues().get("version");
         List<Result> results = new ArrayList<>();
-        for (BuildTool buildTool : BuildToolDetector.detect(Path.of(config.appPath()))) {
-            switch (buildTool.type()) {
+        for (BuildToolMatch buildTool : BuildToolDetector.detect(Path.of(config.appPath()))) {
+            switch (buildTool.name()) {
                 case Maven -> {
                     // Same query on the pom.xml
                     Query pomQuery = new Query("pom", query.symbol(), query.operation(), query.keyValues());
@@ -113,11 +111,10 @@ public class ApplicationQueryScanner implements QueryScanner {
                             .forEach(r -> results.add(new Result(id, getScannerType(), r.result())));
                 }
                 case Gradle -> {
-                    JavaVersion javaVersion = GradleJavaVersionDetector.detect(Path.of(config.appPath()));
-                    String version = Objects.requireNonNullElse(javaVersion.version(), UNKNOWN_VERSION);
-                    if (expected == null || expected.isBlank() || version.equals(JavaVersion.normalize(expected))) {
-                        results.add(new Result(id, getScannerType(), String.format("%s | %s | %s", version,
-                                javaVersion.location(), javaVersion.declaration())));
+                    JavaVersionMatch javaVersion = GradleJavaVersionDetector.detect(Path.of(config.appPath()));
+                    String version = javaVersion.version();
+                    if (expected == null || expected.isBlank() || version.equals(JavaVersionMatch.normalize(expected))) {
+                        results.add(new Result(id, getScannerType(), javaVersion));
                     }
                 }
             }
@@ -136,8 +133,8 @@ public class ApplicationQueryScanner implements QueryScanner {
         }
 
         List<Result> results = new ArrayList<>();
-        for (BuildTool buildTool : BuildToolDetector.detect(Path.of(config.appPath()))) {
-            switch (buildTool.type()) {
+        for (BuildToolMatch buildTool : BuildToolDetector.detect(Path.of(config.appPath()))) {
+            switch (buildTool.name()) {
                 case Maven -> {
                     // Same query on the pom.xml
                     Query pomQuery = new Query("pom", query.symbol(), query.operation(), query.keyValues());
@@ -146,15 +143,11 @@ public class ApplicationQueryScanner implements QueryScanner {
                 }
                 case Gradle -> {
                     GradleFrameworkDetector detector = GradleFrameworkDetector.read(Path.of(config.appPath()));
-                    List<GradleFrameworkDetector.Framework> frameworks = framework == null ? detector.detect()
+                    List<FrameworkMatch> frameworks = framework == null ? detector.detect()
                             : detector.detect(framework).map(List::of).orElse(List.of());
                     boolean withVersion = FRAMEWORK_VERSION.equals(query.symbol());
-                    for (GradleFrameworkDetector.Framework f : frameworks) {
-                        String value = withVersion
-                                ? f.name() + ":" + Objects.requireNonNullElse(f.version(), UNKNOWN_VERSION)
-                                : f.name();
-                        results.add(new Result(id, getScannerType(),
-                                String.format("%s | %s | %s", value, f.location(), f.declaration())));
+                    for (FrameworkMatch f : frameworks) {
+                        results.add(new Result(id, getScannerType(), FrameworkDetector.forQuery(f, withVersion)));
                     }
                 }
             }

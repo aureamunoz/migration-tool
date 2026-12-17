@@ -78,8 +78,7 @@ public class McpToolsTest {
                             assertEquals("java class all", query.getString("query"));
                             assertEquals(1, query.getInteger("count"));
                             JsonObject match = query.getJsonArray("matches").getJsonObject(0);
-                            assertEquals("Path: src/main/java/demo/Hello.java, start: (1, 28), end: (1-33), text: Hello",
-                                    match.getString("result"));
+                            assertHelloClass(match);
                         })
                 .thenAssertResults();
         // With return_json, the server saves no file: the agent writes it
@@ -135,8 +134,7 @@ public class McpToolsTest {
         JsonObject match = matches.getJsonObject(0);
         assertEquals("java-class", match.getString("id"));
         assertEquals("treesitter", match.getString("scannerType"));
-        assertEquals("Path: src/main/java/demo/Hello.java, start: (1, 28), end: (1-33), text: Hello",
-                match.getString("result"));
+        assertHelloClass(match);
     }
 
     @Test
@@ -178,8 +176,7 @@ public class McpToolsTest {
         assertEquals(1, report.getJsonObject("matchesPerFileType").getInteger("java"));
         JsonObject match = report.getJsonArray("queries").getJsonObject(0).getJsonArray("matches").getJsonObject(0);
         assertEquals("java-class", match.getString("id"));
-        assertEquals("Path: src/main/java/demo/Hello.java, start: (1, 28), end: (1-33), text: Hello",
-                match.getString("result"));
+        assertHelloClass(match);
     }
 
     @Test
@@ -506,8 +503,8 @@ public class McpToolsTest {
                 - Greeter (interface)
 
                 ## Annotations
-                - @Deprecated: 2
-                - @Override: 1
+                - @java.lang.Deprecated: 2
+                - @java.lang.Override: 1
 
                 ## Maven dependencies
                 none
@@ -1014,7 +1011,10 @@ public class McpToolsTest {
         assertEquals("application", report.getJsonObject("precondition").getString("scanner"));
         JsonObject query = report.getJsonArray("queries").getJsonObject(0);
         assertEquals("application", query.getString("scanner"));
-        assertEquals("Maven:3.9.4", query.getJsonArray("matches").getJsonObject(0).getString("result"));
+        // The match is serialized as a JSON object with its fields
+        JsonObject buildTool = query.getJsonArray("matches").getJsonObject(0).getJsonObject("result");
+        assertEquals("Maven", buildTool.getString("name"));
+        assertEquals("3.9.4", buildTool.getString("version"));
         assertEquals(1, report.getJsonObject("matchesPerFileType").getInteger("application"));
 
         // A Gradle precondition is not met: the queries are not run
@@ -1051,15 +1051,28 @@ public class McpToolsTest {
                     query: find application.java.version
                 """);
         JsonObject report = analyzeToJson(tempDir, planFile);
+
+        // Precondition
         assertTrue(report.getJsonObject("precondition").getBoolean("matched"), report.toString());
+
+        // Check query result: application
         JsonObject query = report.getJsonArray("queries").getJsonObject(0);
         assertEquals("application", query.getString("scanner"));
-        assertEquals("spring-boot:3.5.9 | build.gradle:3 | plugin org.springframework.boot:3.5.9",
-                query.getJsonArray("matches").getJsonObject(0).getString("result"), report.toString());
-        // No Java level declared in the build.gradle
+        JsonObject framework = query.getJsonArray("matches").getJsonObject(0).getJsonObject("result");
+        assertEquals("spring-boot", framework.getString("name"), report.toString());
+        assertEquals("3.5.9", framework.getString("version"));
+        assertEquals("build.gradle", framework.getJsonObject("location").getString("file"));
+        assertEquals(3, framework.getJsonObject("location").getJsonObject("start").getInteger("line"));
+        assertEquals("plugin org.springframework.boot:3.5.9", framework.getString("description"));
+
+        // Check query result: No Java level declared in the build.gradle
         JsonObject javaVersion = report.getJsonArray("queries").getJsonObject(1);
-        assertEquals("unknown | build.gradle | not set (Gradle default: the JDK running Gradle)",
-                javaVersion.getJsonArray("matches").getJsonObject(0).getString("result"), report.toString());
+        JsonObject javaVersionMatch = javaVersion.getJsonArray("matches").getJsonObject(0).getJsonObject("result");
+        assertEquals("unknown", javaVersionMatch.getString("version"), report.toString());
+        // Not set: the location is only the build file
+        assertEquals("build.gradle", javaVersionMatch.getJsonObject("location").getString("file"));
+        assertTrue(!javaVersionMatch.getJsonObject("location").containsKey("start"), report.toString());
+        assertEquals("not set (Gradle default: the JDK running Gradle)", javaVersionMatch.getString("description"));
 
         // A Quarkus precondition is not met
         Path quarkusPlan = Files.writeString(planDir.resolve("quarkus.yml"), """
@@ -1147,7 +1160,7 @@ public class McpToolsTest {
         assertTrue(markdown.contains("\n- bad: query cannot be parsed"), markdown);
         assertTrue(markdown.contains("\n- Hello (class)\n"), markdown);
         assertTrue(markdown.contains("\n- Greeter (interface)\n"), markdown);
-        assertTrue(markdown.contains("\n- @Deprecated: 2\n"), markdown);
+        assertTrue(markdown.contains("\n- @java.lang.Deprecated: 2\n"), markdown);
         assertTrue(markdown.contains("\n- server.port=8081\n"), markdown);
     }
 
@@ -1202,5 +1215,16 @@ public class McpToolsTest {
                                     text);
                         })
                 .thenAssertResults();
+    }
+
+    /**
+     * The match of the class Hello of the sample project: its location, 1-based, the end exclusive.
+     */
+    private static void assertHelloClass(JsonObject match) {
+        JsonObject location = match.getJsonObject("result").getJsonObject("location");
+        assertEquals("src/main/java/demo/Hello.java", location.getString("file"), match.toString());
+        assertEquals(new JsonObject().put("line", 1).put("column", 28), location.getJsonObject("start"));
+        assertEquals(new JsonObject().put("line", 1).put("column", 33), location.getJsonObject("end"));
+        assertEquals("Hello", location.getString("text"));
     }
 }

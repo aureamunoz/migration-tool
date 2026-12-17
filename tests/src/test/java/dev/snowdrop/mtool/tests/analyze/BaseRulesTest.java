@@ -1,6 +1,8 @@
 package dev.snowdrop.mtool.tests.analyze;
 
 import dev.snowdrop.mtool.model.analyze.Config;
+import dev.snowdrop.mtool.model.analyze.Result;
+import dev.snowdrop.mtool.model.analyze.match.AnnotationMatch;
 
 import java.io.BufferedReader;
 import java.io.IOException;
@@ -35,6 +37,16 @@ public class BaseRulesTest {
                 return FileVisitResult.CONTINUE;
             }
         });
+    }
+
+    /**
+     * The annotation found, e.g. "@Controller": every scanner (treesitter, openrewrite) returns an {@link AnnotationMatch}.
+     */
+    public static String annotation(Result result) {
+        if (result.result() instanceof AnnotationMatch a) {
+            return "@" + a.name();
+        }
+        throw new AssertionError("Not an annotation match: " + result);
     }
 
     public Config createTestConfig(Path applicationToScan, Path rulesPath) {

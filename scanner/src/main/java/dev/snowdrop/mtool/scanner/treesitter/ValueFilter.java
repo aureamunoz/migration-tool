@@ -84,6 +84,14 @@ final class ValueFilter {
         return file.imports().contains(fqn()) || file.wildcardImports().contains(packageOf(fqn()));
     }
 
+    /**
+     * The FQN of an annotation query value, e.g. {@code jakarta.persistence.Entity}: every annotation accepted is of
+     * this type. Null when the query has no value or a simple name.
+     */
+    String annotationFqn() {
+        return "annotation".equals(symbol) && value != null && isFqn() ? fqn() : null;
+    }
+
     private boolean isFqn() {
         return fqn().contains(".");
     }

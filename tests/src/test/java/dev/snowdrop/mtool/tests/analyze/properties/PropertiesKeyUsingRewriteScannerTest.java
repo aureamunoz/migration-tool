@@ -3,6 +3,7 @@ package dev.snowdrop.mtool.tests.analyze.properties;
 import dev.snowdrop.mtool.tests.analyze.BaseRulesTest;
 import dev.snowdrop.mtool.model.analyze.Config;
 import dev.snowdrop.mtool.model.analyze.Result;
+import dev.snowdrop.mtool.model.analyze.match.FileContentMatch;
 import dev.snowdrop.mtool.model.analyze.Rule;
 import dev.snowdrop.mtool.scanner.CodeScannerService;
 import dev.snowdrop.mtool.scanner.ScanCommandExecutor;
@@ -13,7 +14,6 @@ import org.junit.jupiter.params.ParameterizedTest;
 import org.junit.jupiter.params.provider.CsvSource;
 
 import java.nio.file.Path;
-import java.util.Arrays;
 import java.util.List;
 import java.util.Map;
 
@@ -82,12 +82,11 @@ class PropertiesKeyUsingRewriteScannerTest extends BaseRulesTest {
         assertNotNull(matches);
 
         System.out.println("#### Show matches ....");
-        matches.stream().map(Result::result).map(Object::toString).flatMap(s -> Arrays.stream(s.split("\\|")))
-                .forEach(System.out::println);
+        matches.stream().map(Result::result).forEach(System.out::println);
 
         //assertThat(matches).hasSize(4);
-        assertThat(matches).extracting(Result::result).map(Object::toString) // Convert the object to string first
-                .flatExtracting(s -> Arrays.asList(s.split("\\|")))
+        assertThat(matches).extracting(Result::result).map(FileContentMatch.class::cast)
+                .flatExtracting(m -> List.of(m.location().file(), m.location().lineContent()))
                 .contains("src/main/resources/application.properties",
                         "spring.datasource.url=jdbc:mysql://127.0.0.1:3306/todo", "spring.datasource.username=root",
                         "spring.datasource.password=root",
@@ -119,12 +118,11 @@ class PropertiesKeyUsingRewriteScannerTest extends BaseRulesTest {
         assertNotNull(matches);
 
         System.out.println("#### Show matches ....");
-        matches.stream().map(Result::result).map(Object::toString).flatMap(s -> Arrays.stream(s.split("\\|")))
-                .forEach(System.out::println);
+        matches.stream().map(Result::result).forEach(System.out::println);
 
         //assertThat(matches).hasSize(4);
-        assertThat(matches).extracting(Result::result).map(Object::toString) // Convert the object to string first
-                .flatExtracting(s -> Arrays.asList(s.split("\\|")))
+        assertThat(matches).extracting(Result::result).map(FileContentMatch.class::cast)
+                .flatExtracting(m -> List.of(m.location().file(), m.location().lineContent()))
                 .contains("src/main/resources/application.properties",
                         "spring.datasource.url=jdbc:mysql://127.0.0.1:3306/todo", "spring.datasource.username=root",
                         "spring.datasource.password=root",

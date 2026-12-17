@@ -2,6 +2,8 @@ package dev.snowdrop.mtool.scanner;
 
 import dev.snowdrop.mtool.model.analyze.Config;
 import dev.snowdrop.mtool.model.analyze.Result;
+import dev.snowdrop.mtool.model.analyze.match.FileContentMatch;
+import dev.snowdrop.mtool.model.analyze.match.Location;
 import dev.snowdrop.mtool.model.parser.Query;
 import org.junit.jupiter.api.Test;
 import org.junit.jupiter.api.extension.ExtendWith;
@@ -36,8 +38,8 @@ class ScanCommandExecutorTest {
 
         Query query = new Query("java", "annotation", "", Collections.emptyMap());
 
-        List<Result> expectedResults = List.of(new Result("file1", "openrewrite", Collections.emptyList()),
-                new Result("file2", "maven", Collections.emptyList()));
+        List<Result> expectedResults = List.of(new Result("file1", "openrewrite", new FileContentMatch(Location.of("file1"))),
+                new Result("file2", "maven", new FileContentMatch(Location.of("file2"))));
 
         when(spiRegistry.resolveScannerForQuery(config, query)).thenReturn(scanner);
         when(scanner.scansCodeFor(config, query)).thenReturn(expectedResults);

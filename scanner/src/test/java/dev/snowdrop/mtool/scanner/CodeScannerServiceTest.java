@@ -2,6 +2,8 @@ package dev.snowdrop.mtool.scanner;
 
 import dev.snowdrop.mtool.model.analyze.Config;
 import dev.snowdrop.mtool.model.analyze.Result;
+import dev.snowdrop.mtool.model.analyze.match.AnnotationMatch;
+import dev.snowdrop.mtool.model.analyze.match.Location;
 import dev.snowdrop.mtool.model.analyze.Rule;
 import dev.snowdrop.mtool.model.parser.Query;
 import dev.snowdrop.mtool.parser.QueryUtils;
@@ -59,8 +61,8 @@ class CodeScannerServiceTest {
                 "simple-condition-rule", when, Collections.emptyList(), 1, null);
 
         QueryVisitor queryVisitor = QueryUtils.parseAndVisit(rule.when().condition());
-        List<Result> matches = List.of(new Result("1", "openrewrite",
-                "2025-11-10_16-11-55-417/dev.snowdrop.openrewrite.java.table.AnnotationsReport.csv:5|JAVA.ANNOTATION|org.springframework.boot.autoconfigure.SpringBootApplication"));
+        List<Result> matches = List.of(
+                new Result("1", "openrewrite", annotation("org.springframework.boot.autoconfigure.SpringBootApplication", 5)));
         Mockito.when(
                 scanCommandExecutor.executeCommandForQuery(config, queryVisitor.getSimpleQueries().iterator().next()))
                 .thenReturn(matches);
@@ -90,12 +92,11 @@ class CodeScannerServiceTest {
                 "or-condition-test", when, Collections.emptyList(), 1, null);
 
         QueryVisitor queryVisitor = QueryUtils.parseAndVisit(rule.when().condition());
-        Result controller = new Result("1", "openrewrite",
-                "2025-11-11_15-43-31-451/dev.snowdrop.openrewrite.java.table.AnnotationsReport.csv:13|JAVA.ANNOTATION|org.springframework.stereotype.Controller");
+        Result controller = new Result("1", "openrewrite", annotation("org.springframework.stereotype.Controller", 13));
         Result autowired = new Result("2", "openrewrite",
-                "2025-11-11_15-43-31-451/dev.snowdrop.openrewrite.java.table.AnnotationsReport.csv:8|JAVA.ANNOTATION|org.springframework.beans.factory.annotation.Autowired");
+                annotation("org.springframework.beans.factory.annotation.Autowired", 8));
         Result getMapping = new Result("3", "openrewrite",
-                "2025-11-11_15-43-31-451/dev.snowdrop.openrewrite.java.table.AnnotationsReport.csv:14|JAVA.ANNOTATION|org.springframework.web.bind.annotation.GetMapping");
+                annotation("org.springframework.web.bind.annotation.GetMapping", 14));
         List<Result> matches = List.of(controller, getMapping, autowired);
         Mockito.when(scanCommandExecutor.executeCommandForQuery(config, queryVisitor.getOrQueries().iterator().next()))
                 .thenReturn(matches);
@@ -118,10 +119,9 @@ class CodeScannerServiceTest {
                 List.of("source=springboot", "target=quarkus"), Collections.emptyList(), "help",
                 "and-condition-test", when, Collections.emptyList(), 1, null);
 
-        Result controller = new Result("1", "openrewrite",
-                "2025-11-11_15-43-31-451/dev.snowdrop.openrewrite.java.table.AnnotationsReport.csv:13|JAVA.ANNOTATION|org.springframework.stereotype.RestController");
+        Result controller = new Result("1", "openrewrite", annotation("org.springframework.stereotype.RestController", 13));
         Result autowired = new Result("2", "openrewrite",
-                "2025-11-11_15-43-31-451/dev.snowdrop.openrewrite.java.table.AnnotationsReport.csv:8|JAVA.ANNOTATION|org.springframework.beans.factory.annotation.Autowired");
+                annotation("org.springframework.beans.factory.annotation.Autowired", 8));
         List<Result> matches = List.of(controller, autowired);
         Query queryAutowired = new Query("java", "annotation", "", Map.of("name", "Autowired"));
         Query queryController = new Query("java", "annotation", "", Map.of("name", "RestController"));
@@ -158,4 +158,11 @@ class CodeScannerServiceTest {
 
     }
 
+    private static String simpleName(String fqn) {
+        return fqn.substring(fqn.lastIndexOf('.') + 1);
+    }
+
+    private static AnnotationMatch annotation(String name, int line) {
+        return new AnnotationMatch(simpleName(name), name, Map.of(), Location.of("src/main/java/Demo.java", line));
+    }
 }

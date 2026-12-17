@@ -18,6 +18,7 @@ import java.util.Map;
 
 import static dev.snowdrop.mtool.parser.rule.YamlRuleParser.parseRulesFromFile;
 import static org.junit.jupiter.api.Assertions.assertNotNull;
+import static org.junit.jupiter.api.Assertions.assertEquals;
 import static org.junit.jupiter.api.Assertions.assertTrue;
 
 class ShouldMatchJavaAnnotation extends BaseRulesTest {
@@ -63,9 +64,7 @@ class ShouldMatchJavaAnnotation extends BaseRulesTest {
         Result match = result.get("java-annotation-controller-found").getFirst();
         assertNotNull(match);
 
-        String csvRecord = (String) match.result();
-        assertTrue(csvRecord.contains("org.springframework.stereotype.Controller"));
-        assertTrue(csvRecord.contains("Find annotations `org.springframework.stereotype.Controller`"));
+        assertEquals("@Controller", annotation(match));
     }
 
 }

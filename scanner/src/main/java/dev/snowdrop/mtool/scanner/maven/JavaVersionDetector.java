@@ -9,7 +9,8 @@ import java.util.regex.Matcher;
 import java.util.regex.Pattern;
 import java.util.stream.Stream;
 
-import dev.snowdrop.mtool.model.application.JavaVersion;
+import dev.snowdrop.mtool.model.analyze.match.JavaVersionMatch;
+import dev.snowdrop.mtool.model.analyze.match.Location;
 import org.apache.maven.model.InputLocation;
 import org.apache.maven.model.Model;
 import org.apache.maven.model.Plugin;
@@ -51,16 +52,16 @@ public class JavaVersionDetector {
 
     private final List<Model> lineage;
     private final Model effectiveModel;
-    private final Function<InputLocation, String> locator;
+    private final Function<InputLocation, Location> locator;
     private final String pomFile;
 
     /**
      * @param lineage the raw models (with their locations): the project first, then its parents
      * @param effectiveModel the effective model, null when it cannot be built
-     * @param locator formats a location, e.g. "pom.xml:20"
+     * @param locator converts a location of a model, e.g. to pom.xml:20
      * @param pomFile the pom.xml of the project, relative to the project, used when there is no location
      */
-    public JavaVersionDetector(List<Model> lineage, Model effectiveModel, Function<InputLocation, String> locator,
+    public JavaVersionDetector(List<Model> lineage, Model effectiveModel, Function<InputLocation, Location> locator,
             String pomFile) {
         this.lineage = List.copyOf(lineage);
         this.effectiveModel = effectiveModel;
@@ -71,23 +72,24 @@ public class JavaVersionDetector {
     /**
      * The Java level of the project: its version is null when the project does not declare it.
      */
-    public JavaVersion detect() {
+    public JavaVersionMatch detect() {
         return compilerPlugin("release")
                 .or(() -> property(RELEASE))
                 .or(() -> compilerPlugin("source"))
                 .or(() -> compilerPlugin("target"))
                 .or(() -> property(SOURCE))
                 .or(() -> property(TARGET))
-                .orElseGet(() -> new JavaVersion(null, pomFile, "not set (Maven default)"));
+                .orElseGet(() -> new JavaVersionMatch(null, Location.of(pomFile), "not set (Maven default)"));
     }
 
-    private Optional<JavaVersion> property(String key) {
+    private Optional<JavaVersionMatch> property(String key) {
         String effectiveValue = effectiveModel == null ? null : effectiveModel.getProperties().getProperty(key);
         Optional<Definition> definition = definition(key);
         if (definition.isEmpty()) {
             // e.g. defined by a profile or a system property: no declaration in the poms
             return isResolved(effectiveValue)
-                    ? Optional.of(new JavaVersion(JavaVersion.normalize(effectiveValue), pomFile, "property " + key))
+                    ? Optional.of(new JavaVersionMatch(JavaVersionMatch.normalize(effectiveValue), Location.of(pomFile),
+                            "property " + key))
                     : Optional.empty();
         }
         // Follow the references to other properties: maven.compiler.release=${java.version} → java.version=21
@@ -110,7 +112,7 @@ public class JavaVersionDetector {
         if (!isResolved(value)) {
             return Optional.empty();
         }
-        return Optional.of(new JavaVersion(JavaVersion.normalize(value), locate(last.location()),
+        return Optional.of(new JavaVersionMatch(JavaVersionMatch.normalize(value), locate(last.location()),
                 "property " + String.join(" → ", chain)));
     }
 
@@ -129,7 +131,7 @@ public class JavaVersionDetector {
         return Optional.empty();
     }
 
-    private Optional<JavaVersion> compilerPlugin(String parameter) {
+    private Optional<JavaVersionMatch> compilerPlugin(String parameter) {
         Stream<Plugin> plugins = Stream.empty();
         for (Model model : effectiveModel != null ? List.of(effectiveModel) : lineage) {
             if (model.getBuild() == null) {
@@ -146,13 +148,13 @@ public class JavaVersionDetector {
                 .filter(Objects::nonNull)
                 .filter(child -> isResolved(child.getValue()))
                 .findFirst()
-                .map(child -> new JavaVersion(JavaVersion.normalize(child.getValue()),
+                .map(child -> new JavaVersionMatch(JavaVersionMatch.normalize(child.getValue()),
                         locate(child.getInputLocation() instanceof InputLocation l ? l : null),
                         COMPILER_PLUGIN + " <" + parameter + ">" + child.getValue().trim() + "</" + parameter + ">"));
     }
 
-    private String locate(InputLocation location) {
-        return location == null ? pomFile : locator.apply(location);
+    private Location locate(InputLocation location) {
+        return location == null ? Location.of(pomFile) : locator.apply(location);
     }
 
     private static boolean isResolved(String value) {

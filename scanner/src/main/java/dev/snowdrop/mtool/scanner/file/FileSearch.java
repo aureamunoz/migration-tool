@@ -1,7 +1,9 @@
 package dev.snowdrop.mtool.scanner.file;
 
 import dev.snowdrop.mtool.model.analyze.FilePath;
-import dev.snowdrop.mtool.model.analyze.MatchLocation;
+import dev.snowdrop.mtool.model.analyze.match.FileContentMatch;
+import dev.snowdrop.mtool.model.analyze.match.Location;
+import dev.snowdrop.mtool.model.analyze.match.Position;
 
 import java.io.IOException;
 import java.nio.file.FileSystems;
@@ -79,11 +81,13 @@ public class FileSearch {
      *
      * @param startPath The root directory to start the search from.
      * @param filePattern Accepts glob: or regex: for file/path filtering
-     * @param pattern Pure regex to search for within the file content (e.g., "@RequestMapping").
-     * @return A list of MatchLocation for all occurrences found.
+     * @param pattern Pure regex to search for within the file content (e.g., "@RequestMapping"). When it has a group,
+     *        the text and the position of the match are the ones of its first group, e.g. "spring.datasource" for
+     *        {@code ^\s*(spring\.datasource).*$}
+     * @return the occurrences found, their file relative to the start path
      */
-    public List<MatchLocation> findMatches(Path startPath, String filePattern, String pattern) {
-        List<MatchLocation> results = new ArrayList<>();
+    public List<FileContentMatch> findMatches(Path startPath, String filePattern, String pattern) {
+        List<FileContentMatch> results = new ArrayList<>();
 
         // Filter the files using the filePatter,
         List<FilePath> targetFiles = findPaths(startPath, filePattern, false);
@@ -92,7 +96,7 @@ public class FileSearch {
 
         // Iterate over the filtered files and search the content
         targetFiles.stream().map(FilePath::filePath).forEach(filePath -> {
-            results.addAll(searchInFile(filePath, contentPattern));
+            results.addAll(searchInFile(startPath, filePath, contentPattern));
         });
 
         return results;
@@ -106,9 +110,9 @@ public class FileSearch {
      *        "properties" - searches in application.properties, application.yml, application.yaml
      *        "properties.dev" - searches in application-dev.properties, application-dev.yml, application-dev.yaml
      * @param pattern Pure regex to search for within the file content (e.g., "server\\.port", "spring\\.datasource").
-     * @return A list of MatchLocation for all occurrences found in the properties files.
+     * @return the occurrences found in the properties files, their file relative to the start path
      */
-    public List<MatchLocation> findPropertiesMatches(Path startPath, String fileType, String pattern) {
+    public List<FileContentMatch> findPropertiesMatches(Path startPath, String fileType, String pattern) {
         String filePattern = getGlobPatternByFileType(fileType);
         return findMatches(startPath, filePattern, pattern);
     }
@@ -135,8 +139,9 @@ public class FileSearch {
     /**
      * Searches all occurrences of a pattern in a single file.
      */
-    private List<MatchLocation> searchInFile(Path filePath, Pattern pattern) {
-        List<MatchLocation> matches = new ArrayList<>();
+    private List<FileContentMatch> searchInFile(Path startPath, Path filePath, Pattern pattern) {
+        List<FileContentMatch> matches = new ArrayList<>();
+        String file = startPath.relativize(filePath).toString();
         int lineNumber = 0;
 
         try (Stream<String> lines = Files.lines(filePath)) {
@@ -147,8 +152,12 @@ public class FileSearch {
 
                 // Find all matches within the current line
                 while (matcher.find()) {
-                    matches.add(new MatchLocation(filePath, lineNumber, line.trim(), matcher.group() // The exact matched text
-                    ));
+                    // The first group when the pattern has one (and it matched), otherwise the whole match
+                    int group = matcher.groupCount() > 0 && matcher.start(1) >= 0 ? 1 : 0;
+                    // 1-based columns, the end is exclusive
+                    Location location = new Location(file, new Position(lineNumber, matcher.start(group) + 1),
+                            new Position(lineNumber, matcher.end(group) + 1), matcher.group(group), line.trim());
+                    matches.add(new FileContentMatch(location));
                 }
             }
         } catch (IOException e) {

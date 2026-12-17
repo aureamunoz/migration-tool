@@ -10,7 +10,7 @@ import java.util.Properties;
 import java.util.regex.Matcher;
 import java.util.regex.Pattern;
 
-import dev.snowdrop.mtool.model.application.BuildTool;
+import dev.snowdrop.mtool.model.analyze.match.BuildToolMatch;
 import org.jboss.logging.Logger;
 
 /**
@@ -46,14 +46,14 @@ public final class BuildToolDetector {
     /**
      * The build tools of the project, Maven first: empty when the project has no build file.
      */
-    public static List<BuildTool> detect(Path projectDir) {
-        List<BuildTool> buildTools = new ArrayList<>();
+    public static List<BuildToolMatch> detect(Path projectDir) {
+        List<BuildToolMatch> buildTools = new ArrayList<>();
         if (anyExists(projectDir, MAVEN_FILES)) {
-            buildTools.add(new BuildTool(BuildTool.Type.Maven,
+            buildTools.add(new BuildToolMatch(BuildToolMatch.Type.Maven,
                     wrapperVersion(projectDir.resolve(MAVEN_WRAPPER), MAVEN_DISTRIBUTION)));
         }
         if (anyExists(projectDir, GRADLE_FILES)) {
-            buildTools.add(new BuildTool(BuildTool.Type.Gradle,
+            buildTools.add(new BuildToolMatch(BuildToolMatch.Type.Gradle,
                     wrapperVersion(projectDir.resolve(GRADLE_WRAPPER), GRADLE_DISTRIBUTION)));
         }
         return buildTools;

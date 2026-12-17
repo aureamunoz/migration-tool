@@ -9,6 +9,8 @@ import java.util.Map;
 
 import dev.snowdrop.mtool.model.analyze.Config;
 import dev.snowdrop.mtool.model.analyze.Result;
+import dev.snowdrop.mtool.model.analyze.match.FrameworkMatch;
+import dev.snowdrop.mtool.model.analyze.match.Location;
 import dev.snowdrop.mtool.model.parser.Query;
 import org.junit.jupiter.api.BeforeEach;
 import org.junit.jupiter.api.Test;
@@ -16,6 +18,7 @@ import org.junit.jupiter.api.io.TempDir;
 
 import static org.junit.jupiter.api.Assertions.assertEquals;
 import static org.junit.jupiter.api.Assertions.assertFalse;
+import static org.junit.jupiter.api.Assertions.assertInstanceOf;
 import static org.junit.jupiter.api.Assertions.assertTrue;
 
 /**
@@ -164,13 +167,15 @@ public class MavenFrameworkQueryTest {
     }
 
     /**
-     * Line (1-based) of the first line of the pom containing the text.
+     * Position "line:column" (1-based) of the first line of the pom containing the text: the column after the text.
      */
-    private static int lineOf(String pom, String text) {
+    private static String positionOf(String pom, String text) {
         List<String> lines = pom.lines().toList();
         for (int i = 0; i < lines.size(); i++) {
-            if (lines.get(i).contains(text)) {
-                return i + 1;
+            int index = lines.get(i).indexOf(text);
+            if (index >= 0) {
+                // As reported by Maven: the column after the opening tag
+                return (i + 1) + ":" + (index + text.length() + 1);
             }
         }
         throw new IllegalArgumentException(text + " not found");
@@ -185,9 +190,27 @@ public class MavenFrameworkQueryTest {
     }
 
     @Test
+    void typedMatch() throws IOException {
+        Files.writeString(app.resolve("pom.xml"), PLAIN_SPRING);
+        Config config = new Config(app.toString(), null, null, null, false, null, "maven", null);
+        String[] position = positionOf(PLAIN_SPRING, "<dependency>").split(":");
+        Location location = Location.of("pom.xml", Integer.parseInt(position[0]), Integer.parseInt(position[1]));
+        String description = "dependency org.springframework:spring-context:6.1.5";
+
+        // framework: no version (left out of the JSON)
+        FrameworkMatch framework = assertInstanceOf(FrameworkMatch.class, scanner
+                .scansCodeFor(config, new Query("pom", "framework", "find", Map.of())).get(0).result());
+        assertEquals(new FrameworkMatch("spring", null, location, description), framework);
+        // framework.version: the version
+        FrameworkMatch withVersion = assertInstanceOf(FrameworkMatch.class, scanner
+                .scansCodeFor(config, new Query("pom", "framework.version", "find", Map.of())).get(0).result());
+        assertEquals(new FrameworkMatch("spring", "6.1.5", location, description), withVersion);
+    }
+
+    @Test
     void springBootParent() throws IOException {
         String pom = SPRING_BOOT_PARENT.formatted("3.5.3");
-        int parent = lineOf(pom, "<parent>");
+        String parent = positionOf(pom, "<parent>");
         String declaration = "parent org.springframework.boot:spring-boot-starter-parent:3.5.3";
 
         assertEquals(List.of(
@@ -221,7 +244,7 @@ public class MavenFrameworkQueryTest {
                   <packaging>pom</packaging>
                 </project>
                 """;
-        int parent = lineOf(pom, "<parent>");
+        String parent = positionOf(pom, "<parent>");
         String declaration = "parent org.springframework.boot:spring-boot-dependencies:3.4.1";
         assertEquals(List.of(
                 "spring-boot:3.4.1 | pom.xml:" + parent + " | " + declaration,
@@ -231,7 +254,7 @@ public class MavenFrameworkQueryTest {
 
     @Test
     void springBootBomWithProperty() throws IOException {
-        int bom = lineOf(SPRING_BOOT_BOM, "<dependency>");
+        String bom = positionOf(SPRING_BOOT_BOM, "<dependency>");
         assertEquals(List.of(
                 "spring-boot:3.4.1 | pom.xml:" + bom + " | BOM org.springframework.boot:spring-boot-dependencies:3.4.1",
                 "spring:6.2.1 | pom.xml:" + bom
@@ -241,7 +264,7 @@ public class MavenFrameworkQueryTest {
 
     @Test
     void plainSpring() throws IOException {
-        int dependency = lineOf(PLAIN_SPRING, "<dependency>");
+        String dependency = positionOf(PLAIN_SPRING, "<dependency>");
         assertEquals(List.of("spring:6.1.5 | pom.xml:" + dependency
                 + " | dependency org.springframework:spring-context:6.1.5"),
                 query(PLAIN_SPRING, "framework.version", Map.of()));
@@ -249,7 +272,7 @@ public class MavenFrameworkQueryTest {
 
     @Test
     void quarkusBomWithProperties() throws IOException {
-        int bom = lineOf(QUARKUS_BOM, "<dependency>");
+        String bom = positionOf(QUARKUS_BOM, "<dependency>");
         assertEquals(List.of("quarkus:3.17.5 | pom.xml:" + bom + " | BOM io.quarkus.platform:quarkus-bom:3.17.5"),
                 query(QUARKUS_BOM, "framework.version", Map.of()));
         assertEquals(List.of("quarkus | pom.xml:" + bom + " | BOM io.quarkus.platform:quarkus-bom:3.17.5"),
@@ -261,7 +284,7 @@ public class MavenFrameworkQueryTest {
         // Offline and the parent 3.9.9 is not in the test repository: no effective model, the version of spring-boot
         // is read from the parent of the pom.xml, the version of spring is unknown
         String pom = SPRING_BOOT_PARENT.formatted("3.9.9");
-        int parent = lineOf(pom, "<parent>");
+        String parent = positionOf(pom, "<parent>");
         String declaration = "parent org.springframework.boot:spring-boot-starter-parent:3.9.9";
         assertEquals(List.of(
                 "spring-boot:3.9.9 | pom.xml:" + parent + " | " + declaration,
@@ -297,7 +320,7 @@ public class MavenFrameworkQueryTest {
                   </dependencyManagement>
                 </project>
                 """;
-        int bom = lineOf(pom, "<dependency>");
+        String bom = positionOf(pom, "<dependency>");
         String declaration = "BOM org.springframework.boot:spring-boot-dependencies:${spring-boot.version}";
         // The version is unknown, the declaration keeps the unresolved property to show why
         assertEquals(List.of(
@@ -311,7 +334,7 @@ public class MavenFrameworkQueryTest {
         // ${revision} is usually set on the command line (CI friendly versions): not defined in the pom.xml, the
         // effective model cannot be built and the version is unknown
         String pom = QUARKUS_BOM.replace("<version>${quarkus.platform.version}</version>", "<version>${revision}</version>");
-        int bom = lineOf(pom, "<dependency>");
+        String bom = positionOf(pom, "<dependency>");
         assertEquals(List.of("quarkus:unknown | pom.xml:" + bom + " | BOM io.quarkus.platform:quarkus-bom:${revision}"),
                 query(pom, "framework.version", Map.of()));
     }
@@ -325,7 +348,7 @@ public class MavenFrameworkQueryTest {
     @Test
     void filterByName() throws IOException {
         String pom = SPRING_BOOT_PARENT.formatted("3.5.3");
-        int parent = lineOf(pom, "<parent>");
+        String parent = positionOf(pom, "<parent>");
         assertEquals(List.of("spring-boot:3.5.3 | pom.xml:" + parent
                 + " | parent org.springframework.boot:spring-boot-starter-parent:3.5.3"),
                 query(pom, "framework.version", Map.of("name", "spring-boot")));
