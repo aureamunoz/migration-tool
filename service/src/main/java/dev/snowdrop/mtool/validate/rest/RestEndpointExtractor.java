@@ -102,6 +102,14 @@ public class RestEndpointExtractor {
             "RequestHeader", Kind.HEADER,
             "CookieValue", Kind.COOKIE);
 
+    /**
+     * Spring parameter annotations that do not bind a query param: session and request attributes,
+     * the principal, configuration values, matrix variables and multipart parts.
+     */
+    private static final Set<String> SPRING_IGNORED_PARAM_ANNOTATIONS = Set.of(
+            "SessionAttribute", "RequestAttribute", "AuthenticationPrincipal", "CurrentSecurityContext",
+            "Value", "MatrixVariable", "RequestPart");
+
     /** Arguments that Spring MVC resolves from the request context, not from request parameters. */
     private static final Set<String> SPRING_CONTEXT_TYPES = Set.of(
             "BindingResult", "Errors", "Model", "ModelMap", "RedirectAttributes", "SessionStatus",
@@ -326,7 +334,7 @@ public class RestEndpointExtractor {
                     break;
                 }
             }
-            if (bound) {
+            if (bound || annotations.stream().anyMatch(a -> SPRING_IGNORED_PARAM_ANNOTATIONS.contains(simpleName(a.name())))) {
                 continue;
             }
             if (findAnnotation(annotations, "ModelAttribute").isPresent()) {

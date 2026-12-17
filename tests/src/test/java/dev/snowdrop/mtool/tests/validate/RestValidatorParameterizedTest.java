@@ -365,6 +365,25 @@ class RestValidatorParameterizedTest {
                 && r.evidence().contains("Quarkus has"));
     }
 
+    // --- Parameters that are not request params ---
+
+    @ParameterizedTest(name = "{0}")
+    @MethodSource("analyzers")
+    void ignoresParamsThatAreNotRequestParams(JavaAnalyzer analyzer) throws IOException {
+        Path spring = createProject(tempDir.resolve("spring"), SPRING_ME_CONTROLLER);
+        Path quarkus = createProject(tempDir.resolve("quarkus"), QUARKUS_ME_RESOURCE);
+
+        List<RestEndpoint> endpoints = new RestEndpointExtractor().extractEndpoints(analyzer.extractTypes(spring));
+        ValidationReport report = new RestValidator(analyzer, spring).validate(quarkus);
+
+        // session and request attributes, the principal, @Value, matrix variables and multipart parts
+        assertThat(endpoints).allSatisfy(e -> {
+            assertThat(e.parameters()).isEmpty();
+            assertThat(e.openParameters()).isFalse();
+        });
+        assertThat(report.failed()).as(failures(report)).isZero();
+    }
+
     // --- Helpers ---
 
     private static RestEndpoint endpoint(List<RestEndpoint> endpoints, String httpMethod) {
@@ -671,6 +690,52 @@ class RestValidatorParameterizedTest {
 
                 void init(@Observes Router router) {
                     router.delete("/api/todos/:id").handler(ctx -> ctx.end());
+                }
+            }
+            """;
+
+    private static final String SPRING_ME_CONTROLLER = """
+            package com.example;
+
+            import org.springframework.beans.factory.annotation.Value;
+            import org.springframework.security.core.annotation.AuthenticationPrincipal;
+            import org.springframework.web.bind.annotation.*;
+            import org.springframework.web.multipart.MultipartFile;
+
+            @RestController
+            public class MeController {
+
+                @GetMapping("/me")
+                public String me(@SessionAttribute("user") String user, @RequestAttribute("rid") String rid,
+                        @AuthenticationPrincipal String principal, @Value("${app.name}") String appName,
+                        @MatrixVariable("q") String q) {
+                    return user;
+                }
+
+                @PostMapping("/me/avatar")
+                public String avatar(@RequestPart("file") MultipartFile file) {
+                    return "";
+                }
+            }
+            """;
+
+    private static final String QUARKUS_ME_RESOURCE = """
+            package com.example;
+
+            import jakarta.ws.rs.*;
+
+            @Path("/me")
+            public class MeResource {
+
+                @GET
+                public String me() {
+                    return "";
+                }
+
+                @POST
+                @Path("/avatar")
+                public String avatar() {
+                    return "";
                 }
             }
             """;
