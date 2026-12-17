@@ -384,6 +384,20 @@ class RestValidatorParameterizedTest {
         assertThat(report.failed()).as(failures(report)).isZero();
     }
 
+    @ParameterizedTest(name = "{0}")
+    @MethodSource("analyzers")
+    void ignoresTestSources(JavaAnalyzer analyzer) throws IOException {
+        Path spring = createProject(tempDir.resolve("spring"), SPRING_CONTROLLER);
+        // a controller stub used by the tests is not an endpoint of the application
+        createSources(spring.resolve("src/test/java/com/example"), SPRING_TEST_STUB);
+        Path quarkus = createProject(tempDir.resolve("quarkus"), QUARKUS_RESOURCE);
+
+        ValidationReport report = new RestValidator(analyzer, spring).validate(quarkus);
+
+        assertThat(report.failed()).as(failures(report)).isZero();
+        assertThat(report.getResults()).noneMatch(r -> r.evidence().contains("/stub"));
+    }
+
     // --- Helpers ---
 
     private static RestEndpoint endpoint(List<RestEndpoint> endpoints, String httpMethod) {
@@ -735,6 +749,21 @@ class RestValidatorParameterizedTest {
                 @POST
                 @Path("/avatar")
                 public String avatar() {
+                    return "";
+                }
+            }
+            """;
+
+    private static final String SPRING_TEST_STUB = """
+            package com.example;
+
+            import org.springframework.web.bind.annotation.*;
+
+            @RestController
+            public class StubController {
+
+                @GetMapping("/stub")
+                public String stub() {
                     return "";
                 }
             }

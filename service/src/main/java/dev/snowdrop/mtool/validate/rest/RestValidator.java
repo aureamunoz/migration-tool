@@ -120,7 +120,22 @@ public class RestValidator implements Validator {
                 types.addAll(analyzer.extractTypes(generated));
             }
         }
+        // a controller stub of the tests is not an endpoint of the application
+        types.removeIf(t -> isTest(t.sourcePath(), projectPath));
         return extractor.extract(types, basePath(projectPath));
+    }
+
+    /** Excludes {@code src/test} relative to the project root, so a root that itself lives under a test dir still works. */
+    private static boolean isTest(String file, Path root) {
+        if (file == null) {
+            return false;
+        }
+        String path = file.replace('\\', '/');
+        String base = root.toString().replace('\\', '/');
+        if (path.startsWith(base)) {
+            path = path.substring(base.length());
+        }
+        return ("/" + path).contains("/src/test/");
     }
 
     /** The endpoint path prefix set in {@code src/main/resources/application.properties}, or "". */
