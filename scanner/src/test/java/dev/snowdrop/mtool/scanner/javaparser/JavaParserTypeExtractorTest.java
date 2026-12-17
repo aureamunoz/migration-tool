@@ -23,6 +23,39 @@ import static org.junit.jupiter.api.Assertions.*;
 class JavaParserTypeExtractorTest {
 
     @Test
+    void extract_modern_java_syntax() {
+        // records (Java 16), instanceof patterns (Java 16) and switch patterns (Java 21)
+        // were rejected with the JavaParser default language level (Java 11)
+        // @formatter:off
+        JavaSource source = new JavaSource("Pages.java", """
+                package com.example;
+
+                public class Pages {
+                    record Page(int number, int size) {
+                    }
+
+                    String describe(Object o) {
+                        if (o instanceof Page p) {
+                            return "page " + p.number();
+                        }
+                        return switch (o) {
+                            case Integer i when i > 0 -> "positive";
+                            case Page(int n, int s) -> "page " + n;
+                            default -> "other";
+                        };
+                    }
+                }
+                """);
+        // @formatter:on
+
+        List<JavaTypeDeclaration> types = JavaParserTypeExtractor.extract(source);
+
+        assertEquals(1, types.size());
+        assertEquals("Pages", types.get(0).simpleName());
+        assertEquals(1, types.get(0).methods().size());
+    }
+
+    @Test
     void extract_symbols() {
         // @formatter:off
         JavaSource source = new JavaSource("Order.java", """

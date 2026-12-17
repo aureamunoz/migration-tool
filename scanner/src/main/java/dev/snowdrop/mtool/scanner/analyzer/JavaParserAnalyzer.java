@@ -1,6 +1,5 @@
 package dev.snowdrop.mtool.scanner.analyzer;
 
-import com.github.javaparser.StaticJavaParser;
 import dev.snowdrop.mtool.model.codeanalysis.AnalysisResult;
 import dev.snowdrop.mtool.model.codeanalysis.CompilationUnit;
 import dev.snowdrop.mtool.model.codeanalysis.FieldDeclaration;
@@ -29,7 +28,7 @@ public class JavaParserAnalyzer implements JavaAnalyzer {
         for (Path file : javaFiles) {
             try {
                 String source = Files.readString(file);
-                com.github.javaparser.ast.CompilationUnit jpCu = StaticJavaParser.parse(source);
+                com.github.javaparser.ast.CompilationUnit jpCu = JavaParserTypeExtractor.parse(source);
                 CompilationUnit cu = extractCompilationUnit(file, jpCu);
                 String relativePath = projectPath.relativize(file).toString();
                 result.getSymbolTable().put(relativePath, cu);
