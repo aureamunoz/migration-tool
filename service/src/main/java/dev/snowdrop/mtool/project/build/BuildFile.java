@@ -1,6 +1,6 @@
 package dev.snowdrop.mtool.project.build;
 
-import dev.snowdrop.mtool.model.application.BuildTool;
+import dev.snowdrop.mtool.model.analyze.match.BuildToolMatch;
 import dev.snowdrop.mtool.project.JavaSources;
 import dev.snowdrop.mtool.project.TextFiles;
 import dev.snowdrop.mtool.scanner.application.BuildToolDetector;
@@ -41,11 +41,11 @@ public final class BuildFile {
 
     private static final List<String> GRADLE_FILES = List.of("build.gradle", "build.gradle.kts");
 
-    private final BuildTool.Type buildTool;
+    private final BuildToolMatch.Type buildTool;
     private final Set<String> mavenCoordinates;
     private final String gradleContent;
 
-    private BuildFile(BuildTool.Type buildTool, Set<String> mavenCoordinates, String gradleContent) {
+    private BuildFile(BuildToolMatch.Type buildTool, Set<String> mavenCoordinates, String gradleContent) {
         this.buildTool = buildTool;
         this.mavenCoordinates = mavenCoordinates;
         this.gradleContent = gradleContent;
@@ -59,28 +59,28 @@ public final class BuildFile {
      * The build tool of the project, empty when it has no build file. Maven wins when the project has the build
      * files of both build tools, e.g. during a migration.
      */
-    public static Optional<BuildTool.Type> detect(Path projectDir) {
-        return BuildToolDetector.detect(projectDir).stream().findFirst().map(BuildTool::type);
+    public static Optional<BuildToolMatch.Type> detect(Path projectDir) {
+        return BuildToolDetector.detect(projectDir).stream().findFirst().map(BuildToolMatch::name);
     }
 
     public static BuildFile load(Path projectDir, List<Path> moduleBuildFiles) {
-        BuildTool.Type buildTool = detect(projectDir).orElse(null);
-        if (buildTool == BuildTool.Type.Maven) {
+        BuildToolMatch.Type buildTool = detect(projectDir).orElse(null);
+        if (buildTool == BuildToolMatch.Type.Maven) {
             Set<String> coordinates = new HashSet<>();
             Stream.concat(Stream.of(projectDir.resolve("pom.xml")), moduleBuildFiles.stream())
                     .filter(p -> p.getFileName().toString().equals("pom.xml"))
                     .distinct()
                     .forEach(pom -> coordinates.addAll(mavenDependencies(pom)));
-            return new BuildFile(BuildTool.Type.Maven, coordinates, "");
+            return new BuildFile(BuildToolMatch.Type.Maven, coordinates, "");
         }
-        if (buildTool == BuildTool.Type.Gradle) {
+        if (buildTool == BuildToolMatch.Type.Gradle) {
             StringBuilder content = new StringBuilder();
             Stream.concat(GRADLE_FILES.stream().map(projectDir::resolve), moduleBuildFiles.stream())
                     .filter(p -> GRADLE_FILES.contains(p.getFileName().toString()))
                     .filter(Files::exists)
                     .distinct()
                     .forEach(f -> content.append(JavaSources.stripComments(TextFiles.read(f))).append('\n'));
-            return new BuildFile(BuildTool.Type.Gradle, Set.of(), content.toString());
+            return new BuildFile(BuildToolMatch.Type.Gradle, Set.of(), content.toString());
         }
         return new BuildFile(null, Set.of(), "");
     }
@@ -90,18 +90,18 @@ public final class BuildFile {
     }
 
     /** The build tool of the project, null when it has no build file. */
-    public BuildTool.Type buildTool() {
+    public BuildToolMatch.Type buildTool() {
         return buildTool;
     }
 
     public boolean hasDependency(Dependency dependency) {
         String groupId = dependency.groupId();
-        if (buildTool == BuildTool.Type.Maven) {
+        if (buildTool == BuildToolMatch.Type.Maven) {
             return dependency.anyArtifact()
                     ? mavenCoordinates.stream().anyMatch(c -> c.startsWith(groupId + ":"))
                     : mavenCoordinates.contains(groupId + ":" + dependency.artifactId());
         }
-        if (buildTool == BuildTool.Type.Gradle) {
+        if (buildTool == BuildToolMatch.Type.Gradle) {
             // "group:artifact" followed by a version separator or a closing quote, so that
             // io.quarkus:quarkus-qute does not match io.quarkus:quarkus-qute-web
             String artifact = dependency.anyArtifact() ? "[\\w.-]+" : Pattern.quote(dependency.artifactId());
