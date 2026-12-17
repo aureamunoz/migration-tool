@@ -386,7 +386,7 @@ public class RestValidator implements Validator {
                     failures.add("missing " + label);
                 }
             } else if (springParam.type() != null && quarkusParam.type() != null
-                    && !Objects.equals(normalizeType(springParam.type()), normalizeType(quarkusParam.type()))) {
+                    && !Objects.equals(normalizeParamType(springParam.type()), normalizeParamType(quarkusParam.type()))) {
                 failures.add(String.format("%s type %s -> %s", label, springParam.type(), quarkusParam.type()));
             }
         }
@@ -506,6 +506,18 @@ public class RestValidator implements Validator {
 
     private static String describe(RestEndpoint endpoint) {
         return endpoint.httpMethod() + " " + endpoint.path() + " (" + endpoint.location() + ")";
+    }
+
+    /**
+     * A parameter type: {@code Optional<Integer>} is the same request param as {@code Integer}.
+     * Response types keep their {@code Optional}.
+     */
+    static String normalizeParamType(String type) {
+        String t = normalizeType(type);
+        if (t != null && t.startsWith("Optional<") && t.endsWith(">")) {
+            return normalizeType(t.substring("Optional<".length(), t.length() - 1));
+        }
+        return t;
     }
 
     /**

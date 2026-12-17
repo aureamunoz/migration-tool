@@ -430,6 +430,20 @@ class RestValidatorParameterizedTest {
         assertThat(endpoints).hasSize(2).allSatisfy(e -> assertThat(e.parameters()).isEmpty());
     }
 
+    @ParameterizedTest(name = "{0}")
+    @MethodSource("analyzers")
+    void optionalParamMatchesItsType(JavaAnalyzer analyzer) throws IOException {
+        Path spring = createProject(tempDir.resolve("spring"), SPRING_OPTIONAL_PARAM);
+        Path quarkus = createProject(tempDir.resolve("quarkus"), QUARKUS_ITEMS);
+
+        ValidationReport report = new RestValidator(analyzer, spring).validate(quarkus);
+
+        // @RequestParam Optional<Integer> page -> @QueryParam("page") Integer page
+        assertThat(report.failed()).as(failures(report)).isZero();
+        assertThat(report.getResults()).anyMatch(r -> r.status() == Status.PASSED
+                && r.rule().name().equals("GET /items"));
+    }
+
     // --- Helpers ---
 
     private static RestEndpoint endpoint(List<RestEndpoint> endpoints, String httpMethod) {
@@ -818,6 +832,39 @@ class RestValidatorParameterizedTest {
                 @GetMapping("/find")
                 public String find(@RequestParam java.util.Map<String, String> all) {
                     return "";
+                }
+            }
+            """;
+
+    private static final String SPRING_OPTIONAL_PARAM = """
+            package com.example;
+
+            import java.util.List;
+            import java.util.Optional;
+            import org.springframework.web.bind.annotation.*;
+
+            @RestController
+            public class ItemController {
+
+                @GetMapping("/items")
+                public List<String> items(@RequestParam Optional<Integer> page) {
+                    return List.of();
+                }
+            }
+            """;
+
+    private static final String QUARKUS_ITEMS = """
+            package com.example;
+
+            import jakarta.ws.rs.*;
+            import java.util.List;
+
+            @Path("/items")
+            public class ItemResource {
+
+                @GET
+                public List<String> items(@QueryParam("page") Integer page) {
+                    return List.of();
                 }
             }
             """;
