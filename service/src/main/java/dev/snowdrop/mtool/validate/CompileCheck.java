@@ -3,7 +3,7 @@ package dev.snowdrop.mtool.validate;
 import dev.snowdrop.mtool.model.validate.ValidationResult;
 import dev.snowdrop.mtool.model.validate.ValidationResult.Status;
 import dev.snowdrop.mtool.model.validate.ValidationRule;
-import dev.snowdrop.mtool.model.application.BuildTool;
+import dev.snowdrop.mtool.model.analyze.match.BuildToolMatch;
 import dev.snowdrop.mtool.project.build.BuildFile;
 import dev.snowdrop.mtool.project.build.BuildRunner;
 
@@ -25,18 +25,18 @@ public final class CompileCheck {
      * ({@code mvn compile} or {@code gradle compileJava}).
      */
     public static ValidationResult run(String description, Path projectPath) {
-        boolean gradle = BuildFile.detect(projectPath).orElse(null) == BuildTool.Type.Gradle;
+        boolean gradle = BuildFile.detect(projectPath).orElse(null) == BuildToolMatch.Type.Gradle;
         String name = gradle ? "gradle compileJava" : "mvn compile";
         return run(new ValidationRule(name, description), projectPath);
     }
 
     public static ValidationResult run(ValidationRule rule, Path projectPath) {
-        BuildTool.Type buildTool = BuildFile.detect(projectPath).orElse(null);
+        BuildToolMatch.Type buildTool = BuildFile.detect(projectPath).orElse(null);
         if (buildTool == null) {
             return new ValidationResult(rule, Status.FAILED, "Cannot compile — no build file found "
                     + "(pom.xml, build.gradle(.kts) or settings.gradle(.kts))");
         }
-        boolean maven = buildTool == BuildTool.Type.Maven;
+        boolean maven = buildTool == BuildToolMatch.Type.Maven;
         List<String> command = maven
                 ? BuildRunner.mavenCommand(projectPath, "compile")
                 : BuildRunner.gradleCommand(projectPath, "compileJava");

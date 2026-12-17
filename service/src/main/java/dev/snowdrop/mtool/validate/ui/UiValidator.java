@@ -1,7 +1,7 @@
 package dev.snowdrop.mtool.validate.ui;
 
 import dev.snowdrop.mtool.model.validate.ValidationReport;
-import dev.snowdrop.mtool.model.application.BuildTool;
+import dev.snowdrop.mtool.model.analyze.match.BuildToolMatch;
 import dev.snowdrop.mtool.model.validate.ValidationRule;
 import dev.snowdrop.mtool.project.ProjectFiles;
 import dev.snowdrop.mtool.project.build.BuildFile;
@@ -127,7 +127,7 @@ public class UiValidator implements Validator {
             return;
         }
         Path root = context.target().root();
-        List<String> command = buildFile.buildTool() == BuildTool.Type.Maven
+        List<String> command = buildFile.buildTool() == BuildToolMatch.Type.Maven
                 ? BuildRunner.mavenCommand(root, "clean", "package", "-DskipTests")
                 : BuildRunner.gradleCommand(root, "clean", "build", "-x", "test");
         BuildRunner.Result build = BuildRunner.run(root, command);
