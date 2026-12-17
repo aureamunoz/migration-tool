@@ -131,7 +131,8 @@ public final class JavaParserTypeExtractor {
                         var.getNameAsString(),
                         fd.getElementType().asString(),
                         Collections.unmodifiableSet(extractModifiers(fd.getModifiers())),
-                        Collections.unmodifiableList(extractAnnotations(fd.getAnnotations()))));
+                        Collections.unmodifiableList(extractAnnotations(fd.getAnnotations())),
+                        var.getInitializer().map(Object::toString).orElse(null)));
             }
         }
 

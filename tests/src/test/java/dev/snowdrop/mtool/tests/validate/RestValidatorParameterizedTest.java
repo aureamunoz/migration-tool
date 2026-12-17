@@ -264,6 +264,107 @@ class RestValidatorParameterizedTest {
                 && r.evidence().contains("response view (String) -> Owner"));
     }
 
+    // --- Inheritance, constants and base paths ---
+
+    @ParameterizedTest(name = "{0}")
+    @MethodSource("analyzers")
+    void extractsEndpointsFromInterfaces(JavaAnalyzer analyzer) throws IOException {
+        Path project = createProject(tempDir.resolve("spring"), SPRING_OWNERS_API, SPRING_OWNER_CONTROLLER);
+
+        List<RestEndpoint> endpoints = new RestEndpointExtractor().extractEndpoints(analyzer.extractTypes(project));
+
+        // the interface gives no endpoint by itself: they belong to the class that implements it
+        assertThat(endpoints).extracting(e -> e.httpMethod() + " " + e.path() + " " + e.className())
+                .containsExactlyInAnyOrder(
+                        "GET /api/owners OwnerRestController",
+                        "GET /api/owners/{ownerId} OwnerRestController");
+        assertThat(endpoints).allMatch(RestEndpoint::pathResolved);
+        RestEndpoint get = endpoints.stream()
+                .filter(e -> "getOwner".equals(e.methodName())).findFirst().orElseThrow();
+        assertThat(get.parameters()).containsExactly(new RestParameter(Kind.PATH, "ownerId", "Integer"));
+    }
+
+    @ParameterizedTest(name = "{0}")
+    @MethodSource("analyzers")
+    void migratedInterfacesHaveNoFailures(JavaAnalyzer analyzer) throws IOException {
+        Path spring = createProject(tempDir.resolve("spring"), SPRING_OWNER_CONTROLLER);
+        // openapi-generator writes the interface to target/generated-sources
+        createSources(spring.resolve("target/generated-sources/openapi/src/main/java/com/example"), SPRING_OWNERS_API);
+        Path quarkus = createProject(tempDir.resolve("quarkus"), QUARKUS_OWNERS_JAXRS_API, QUARKUS_OWNER_RESOURCE);
+        writeProperties(quarkus, "quarkus.rest.path=/api");
+
+        ValidationReport report = new RestValidator(analyzer, spring).validate(quarkus);
+
+        assertThat(report.failed()).as(failures(report)).isZero();
+        assertThat(report.warnings()).as(report.getResults().toString()).isZero();
+        assertThat(report.getResults()).anyMatch(r -> r.status() == Status.PASSED
+                && r.evidence().contains("All 2 Spring endpoints found"));
+        // ResponseEntity<List<@Valid OwnerDto>> -> RestResponse<List<OwnerDto>>
+        assertThat(report.getResults()).anyMatch(r -> r.status() == Status.PASSED
+                && r.rule().name().equals("GET /api/owners"));
+    }
+
+    @ParameterizedTest(name = "{0}")
+    @MethodSource("analyzers")
+    void warnsWhenGeneratedSourcesAreMissing(JavaAnalyzer analyzer) throws IOException {
+        Path spring = createProject(tempDir.resolve("spring"), SPRING_OWNER_CONTROLLER);
+        Files.writeString(spring.resolve("pom.xml"),
+                "<project><build><plugins><plugin><artifactId>openapi-generator-maven-plugin</artifactId>"
+                        + "</plugin></plugins></build></project>");
+        Path quarkus = createProject(tempDir.resolve("quarkus"), QUARKUS_OWNERS_JAXRS_API, QUARKUS_OWNER_RESOURCE);
+
+        ValidationReport report = new RestValidator(analyzer, spring).validate(quarkus);
+
+        assertThat(report.getResults()).anyMatch(r -> r.status() == Status.WARNING
+                && r.rule().name().equals("Spring sources complete")
+                && r.evidence().contains("run 'mvn generate-sources'")
+                && r.evidence().contains("OwnerRestController implements OwnersApi"));
+    }
+
+    @ParameterizedTest(name = "{0}")
+    @MethodSource("analyzers")
+    void resolvesPathConstants(JavaAnalyzer analyzer) throws IOException {
+        Path spring = createProject(tempDir.resolve("spring"), SPRING_CONSTANT_PATH, PATHS_CONSTANTS);
+        Path quarkus = createProject(tempDir.resolve("quarkus"), QUARKUS_NOTES);
+
+        ValidationReport report = new RestValidator(analyzer, spring).validate(quarkus);
+
+        assertThat(report.failed()).as(failures(report)).isZero();
+        assertThat(report.getResults()).noneMatch(r -> r.rule().name().endsWith("unresolved paths"));
+        assertThat(report.getResults()).anyMatch(r -> r.status() == Status.PASSED
+                && r.rule().name().equals("GET /notes"));
+    }
+
+    @ParameterizedTest(name = "{0}")
+    @MethodSource("analyzers")
+    void missingEndpointIsWarningWhenRoutesAreRegisteredInCode(JavaAnalyzer analyzer) throws IOException {
+        // POST /notes has no Quarkus endpoint on its path: it may be one of the routes registered in code
+        Path spring = createProject(tempDir.resolve("spring"), SPRING_CONTROLLER, SPRING_EXPLICIT_MEDIA);
+        Path quarkus = createProject(tempDir.resolve("quarkus"), QUARKUS_RESOURCE, QUARKUS_ROUTES);
+
+        ValidationReport report = new RestValidator(analyzer, spring).validate(quarkus);
+
+        assertThat(report.getResults()).anyMatch(r -> r.status() == Status.WARNING
+                && r.rule().name().equals("All endpoints migrated")
+                && r.evidence().contains("POST /notes")
+                && r.evidence().contains("Check the routes registered in code by Routes"));
+    }
+
+    @ParameterizedTest(name = "{0}")
+    @MethodSource("analyzers")
+    void changedVerbFailsEvenWithRoutesInCode(JavaAnalyzer analyzer) throws IOException {
+        Path spring = createProject(tempDir.resolve("spring"), SPRING_CONTROLLER);
+        Path quarkus = createProject(tempDir.resolve("quarkus"),
+                QUARKUS_RESOURCE.replace("@DELETE", "@POST"), QUARKUS_ROUTES);
+
+        ValidationReport report = new RestValidator(analyzer, spring).validate(quarkus);
+
+        assertThat(report.getResults()).anyMatch(r -> r.status() == Status.FAILED
+                && r.rule().name().equals("All endpoints migrated")
+                && r.evidence().contains("DELETE /api/todos/{id}")
+                && r.evidence().contains("Quarkus has"));
+    }
+
     // --- Helpers ---
 
     private static RestEndpoint endpoint(List<RestEndpoint> endpoints, String httpMethod) {
@@ -278,14 +379,23 @@ class RestValidatorParameterizedTest {
     }
 
     private Path createProject(Path root, String... sources) throws IOException {
-        Path srcDir = root.resolve("src/main/java/com/example");
+        createSources(root.resolve("src/main/java/com/example"), sources);
+        return root;
+    }
+
+    private static void createSources(Path srcDir, String... sources) throws IOException {
         Files.createDirectories(srcDir);
         for (String source : sources) {
             Matcher m = Pattern.compile("(?:class|interface)\\s+(\\w+)").matcher(source);
             String className = m.find() ? m.group(1) : "Unknown";
             Files.writeString(srcDir.resolve(className + ".java"), source);
         }
-        return root;
+    }
+
+    private static void writeProperties(Path project, String content) throws IOException {
+        Path resources = project.resolve("src/main/resources");
+        Files.createDirectories(resources);
+        Files.writeString(resources.resolve("application.properties"), content);
     }
 
     // @formatter:off
@@ -438,6 +548,129 @@ class RestValidatorParameterizedTest {
                 @DELETE
                 @Path("{id}")
                 public void delete(@RestPath Long id) {
+                }
+            }
+            """;
+
+    /** As openapi-generator writes it with the spring generator and interfaceOnly. */
+    private static final String SPRING_OWNERS_API = """
+            package com.example;
+
+            import jakarta.validation.Valid;
+            import java.util.List;
+            import org.springframework.http.ResponseEntity;
+            import org.springframework.web.bind.annotation.*;
+
+            public interface OwnersApi {
+
+                String PATH_LIST_OWNERS = "/owners";
+
+                @RequestMapping(
+                    method = RequestMethod.GET,
+                    value = OwnersApi.PATH_LIST_OWNERS,
+                    produces = { "application/json" }
+                )
+                default ResponseEntity<List<@Valid OwnerDto>> listOwners() {
+                    return null;
+                }
+
+                String PATH_GET_OWNER = PATH_LIST_OWNERS + "/{ownerId}";
+
+                @RequestMapping(
+                    method = RequestMethod.GET,
+                    value = OwnersApi.PATH_GET_OWNER,
+                    produces = { "application/json" }
+                )
+                default ResponseEntity<OwnerDto> getOwner(@PathVariable("ownerId") Integer ownerId) {
+                    return null;
+                }
+            }
+            """;
+
+    private static final String SPRING_OWNER_CONTROLLER = """
+            package com.example;
+
+            import java.util.List;
+            import org.springframework.http.ResponseEntity;
+            import org.springframework.web.bind.annotation.*;
+
+            @RestController
+            @RequestMapping("/api")
+            public class OwnerRestController implements OwnersApi {
+
+                @Override
+                public ResponseEntity<OwnerDto> getOwner(Integer ownerId) {
+                    return null;
+                }
+            }
+            """;
+
+    /** As openapi-generator writes it with the jaxrs-spec generator and interfaceOnly. */
+    private static final String QUARKUS_OWNERS_JAXRS_API = """
+            package com.example;
+
+            import jakarta.ws.rs.*;
+            import java.util.List;
+            import org.jboss.resteasy.reactive.RestResponse;
+
+            @Path("/owners")
+            public interface OwnersApi {
+
+                @GET
+                @Produces({ "application/json" })
+                RestResponse<List<OwnerDto>> listOwners();
+
+                @GET
+                @Path("/{ownerId}")
+                @Produces({ "application/json" })
+                RestResponse<OwnerDto> getOwner(@PathParam("ownerId") Integer ownerId);
+            }
+            """;
+
+    private static final String QUARKUS_OWNER_RESOURCE = """
+            package com.example;
+
+            import jakarta.enterprise.context.ApplicationScoped;
+            import java.util.List;
+            import org.jboss.resteasy.reactive.RestResponse;
+
+            @ApplicationScoped
+            public class OwnerResource implements OwnersApi {
+
+                @Override
+                public RestResponse<List<OwnerDto>> listOwners() {
+                    return null;
+                }
+
+                @Override
+                public RestResponse<OwnerDto> getOwner(Integer ownerId) {
+                    return null;
+                }
+            }
+            """;
+
+    private static final String PATHS_CONSTANTS = """
+            package com.example;
+
+            public final class Paths {
+
+                public static final String ROOT = "/";
+                public static final String NOTES = ROOT + "notes";
+            }
+            """;
+
+    private static final String QUARKUS_ROUTES = """
+            package com.example;
+
+            import io.vertx.ext.web.Router;
+            import jakarta.enterprise.context.ApplicationScoped;
+            import jakarta.enterprise.event.Observes;
+
+            @ApplicationScoped
+            public class Routes {
+
+                void init(@Observes Router router) {
+                    router.delete("/api/todos/:id").handler(ctx -> ctx.end());
                 }
             }
             """;

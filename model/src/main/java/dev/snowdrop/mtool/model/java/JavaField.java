@@ -5,9 +5,20 @@ import dev.snowdrop.mtool.model.analyze.AnnotationInfo;
 import java.util.List;
 import java.util.Set;
 
+/**
+ * A field, or a constant of an interface.
+ *
+ * @param initializer the source text of the initializer, e.g. {@code "/owners"} with its quotes,
+ *        or {@code null} when the field has none
+ */
 public record JavaField(
         String name,
         String typeName,
         Set<JavaModifier> modifiers,
-        List<AnnotationInfo> annotations) {
+        List<AnnotationInfo> annotations,
+        String initializer) {
+
+    public JavaField(String name, String typeName, Set<JavaModifier> modifiers, List<AnnotationInfo> annotations) {
+        this(name, typeName, modifiers, annotations, null);
+    }
 }

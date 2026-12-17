@@ -11,6 +11,9 @@ import dev.snowdrop.mtool.scanner.analyzer.JavaAnalyzer;
 import dev.snowdrop.mtool.validate.Validator;
 import org.jboss.logging.Logger;
 
+import java.io.IOException;
+import java.io.Reader;
+import java.nio.file.Files;
 import java.nio.file.Path;
 import java.util.ArrayList;
 import java.util.LinkedHashMap;
@@ -18,6 +21,7 @@ import java.util.LinkedHashSet;
 import java.util.List;
 import java.util.Map;
 import java.util.Objects;
+import java.util.Properties;
 import java.util.Set;
 import java.util.regex.Pattern;
 import java.util.stream.Collectors;
@@ -30,6 +34,13 @@ import java.util.stream.Collectors;
  * Endpoints are matched by HTTP method and path template (path variable names are ignored for
  * the match). For each pair it compares path, query, header and cookie parameters, the request
  * body type, the response type and the media types.
+ * </p>
+ *
+ * <p>
+ * Sources generated in {@code target/generated-sources} (or {@code build/generated/sources}) are read
+ * too, since openapi-generator puts the mapped interfaces there. Endpoint paths get the prefix of
+ * {@code quarkus.rest.path} or {@code spring.mvc.servlet.path} from {@code application.properties}.
+ * The context path ({@code server.servlet.context-path}, {@code quarkus.http.root-path}) is ignored.
  * </p>
  *
  * <p>
@@ -52,6 +63,13 @@ public class RestValidator implements Validator {
     /** Return types that do not tell which body is sent. */
     private static final Set<String> UNTYPED_RESPONSES = Set.of(
             "Response", "RestResponse", "ResponseEntity", "?", "Object");
+
+    /** Generated source folders of Maven and Gradle. */
+    private static final List<String> GENERATED_SOURCES = List.of("target/generated-sources", "build/generated/sources");
+
+    /** Properties that add a prefix to every endpoint path, the first one set wins. */
+    private static final List<String> BASE_PATH_PROPERTIES = List.of(
+            "quarkus.rest.path", "quarkus.resteasy-reactive.path", "quarkus.resteasy.path", "spring.mvc.servlet.path");
 
     private static final Map<String, String> BOXED = Map.of(
             "long", "Long", "int", "Integer", "short", "Short", "byte", "Byte",
@@ -76,22 +94,93 @@ public class RestValidator implements Validator {
         ValidationReport report = new ValidationReport(name());
 
         logger.infof("Analyzing Spring project: %s", springProjectPath);
-        List<RestEndpoint> spring = extract(springProjectPath);
+        RestEndpointExtractor.Extraction springExtraction = extract(springProjectPath);
         logger.infof("Analyzing Quarkus project: %s", quarkusProjectPath);
-        List<RestEndpoint> quarkus = extract(quarkusProjectPath);
+        RestEndpointExtractor.Extraction quarkusExtraction = extract(quarkusProjectPath);
+        List<RestEndpoint> spring = springExtraction.endpoints();
+        List<RestEndpoint> quarkus = quarkusExtraction.endpoints();
         logger.infof("Found %d Spring endpoints, %d Quarkus endpoints", spring.size(), quarkus.size());
 
+        reportMissingSources("Spring", springProjectPath, springExtraction, report);
+        reportMissingSources("Quarkus", quarkusProjectPath, quarkusExtraction, report);
         validateResourceCount(spring, quarkus, report);
         reportUnresolved("Spring", spring, report);
         reportUnresolved("Quarkus", quarkus, report);
-        validateEndpoints(resolved(spring), resolved(quarkus), report);
+        reportRoutesInCode("Spring", springExtraction, report);
+        validateEndpoints(resolved(spring), resolved(quarkus), quarkusExtraction.routesInCode(), report);
 
         return report;
     }
 
-    private List<RestEndpoint> extract(Path projectPath) {
-        List<JavaTypeDeclaration> types = analyzer.extractTypes(projectPath);
-        return extractor.extractEndpoints(types);
+    private RestEndpointExtractor.Extraction extract(Path projectPath) {
+        List<JavaTypeDeclaration> types = new ArrayList<>(analyzer.extractTypes(projectPath));
+        for (String folder : GENERATED_SOURCES) {
+            Path generated = projectPath.resolve(folder);
+            if (Files.isDirectory(generated)) {
+                types.addAll(analyzer.extractTypes(generated));
+            }
+        }
+        return extractor.extract(types, basePath(projectPath));
+    }
+
+    /** The endpoint path prefix set in {@code src/main/resources/application.properties}, or "". */
+    static String basePath(Path projectPath) {
+        Path file = projectPath.resolve("src/main/resources/application.properties");
+        if (!Files.isRegularFile(file)) {
+            return "";
+        }
+        Properties properties = new Properties();
+        try (Reader reader = Files.newBufferedReader(file)) {
+            properties.load(reader);
+        } catch (IOException | IllegalArgumentException e) {
+            logger.warnf("Cannot read %s: %s", file, e.getMessage());
+            return "";
+        }
+        for (String key : BASE_PATH_PROPERTIES) {
+            String value = properties.getProperty(key);
+            // a value with ${...} expressions is not resolved
+            if (value != null && !value.isBlank() && !value.contains("${")) {
+                return value.trim();
+            }
+        }
+        return "";
+    }
+
+    /**
+     * Warns when endpoints can be hidden: a REST class implements a type that is not in the project,
+     * or the build generates sources that were not generated yet.
+     */
+    private void reportMissingSources(String side, Path projectPath, RestEndpointExtractor.Extraction extraction,
+            ValidationReport report) {
+        List<String> messages = new ArrayList<>();
+        if (usesOpenApiGenerator(projectPath)
+                && GENERATED_SOURCES.stream().noneMatch(f -> Files.isDirectory(projectPath.resolve(f)))) {
+            messages.add("the build uses openapi-generator but the generated sources are missing:"
+                    + " run 'mvn generate-sources' and validate again");
+        }
+        if (!extraction.missingContracts().isEmpty()) {
+            messages.add("endpoints declared in types outside the project are not seen: "
+                    + String.join(", ", extraction.missingContracts()));
+        }
+        if (!messages.isEmpty()) {
+            report.add(new ValidationResult(
+                    new ValidationRule(side + " sources complete", "Every type that declares endpoints is found"),
+                    Status.WARNING, String.join("; ", messages)));
+        }
+    }
+
+    private static boolean usesOpenApiGenerator(Path projectPath) {
+        for (String buildFile : List.of("pom.xml", "build.gradle", "build.gradle.kts")) {
+            Path file = projectPath.resolve(buildFile);
+            try {
+                if (Files.isRegularFile(file) && Files.readString(file).contains("openapi-generator")) {
+                    return true;
+                }
+            } catch (IOException e) {
+                logger.warnf("Cannot read %s: %s", file, e.getMessage());
+            }
+        }
+        return false;
     }
 
     private static List<RestEndpoint> resolved(List<RestEndpoint> endpoints) {
@@ -130,20 +219,45 @@ public class RestValidator implements Validator {
         }
     }
 
-    private void validateEndpoints(List<RestEndpoint> spring, List<RestEndpoint> quarkus,
+    private static void reportRoutesInCode(String side, RestEndpointExtractor.Extraction extraction,
             ValidationReport report) {
+        if (!extraction.routesInCode().isEmpty()) {
+            report.add(new ValidationResult(
+                    new ValidationRule(side + " routes in code", "Every endpoint is declared with annotations"),
+                    Status.WARNING,
+                    "Routes registered in code are not compared: " + String.join(", ", extraction.routesInCode())));
+        }
+    }
+
+    /**
+     * @param quarkusRoutesInCode Quarkus classes that register routes in code: a Spring endpoint
+     *        missing from the annotations may be there, so it is a warning
+     */
+    private void validateEndpoints(List<RestEndpoint> spring, List<RestEndpoint> quarkus,
+            List<String> quarkusRoutesInCode, ValidationReport report) {
         Map<String, RestEndpoint> quarkusByKey = new LinkedHashMap<>();
         for (RestEndpoint endpoint : quarkus) {
             quarkusByKey.putIfAbsent(key(endpoint.httpMethod(), endpoint.path()), endpoint);
         }
 
         Set<String> matchedQuarkusKeys = new LinkedHashSet<>();
+        // missing for sure, and missing from the annotations but maybe registered in code
         List<String> missing = new ArrayList<>();
+        List<String> maybeInCode = new ArrayList<>();
 
         for (RestEndpoint springEndpoint : spring) {
             List<String> keys = candidateKeys(springEndpoint, quarkusByKey.keySet());
             if (keys.isEmpty()) {
-                missing.add(describe(springEndpoint));
+                List<String> otherVerbs = verbsOnPath(springEndpoint.path(), quarkusByKey.keySet());
+                if (!otherVerbs.isEmpty()) {
+                    // the path is declared with annotations, with another verb: not a route registered in code
+                    missing.add(describe(springEndpoint) + " (Quarkus has " + String.join(", ", otherVerbs)
+                            + " on this path)");
+                } else if (quarkusRoutesInCode.isEmpty()) {
+                    missing.add(describe(springEndpoint));
+                } else {
+                    maybeInCode.add(describe(springEndpoint));
+                }
                 continue;
             }
             matchedQuarkusKeys.addAll(keys);
@@ -151,13 +265,23 @@ public class RestValidator implements Validator {
         }
 
         ValidationRule rule = new ValidationRule("All endpoints migrated", "Every Spring endpoint exists in Quarkus");
-        if (missing.isEmpty()) {
+        List<String> messages = new ArrayList<>();
+        if (!missing.isEmpty()) {
+            messages.add(String.format("%d of %d Spring endpoints missing in Quarkus: %s",
+                    missing.size(), spring.size(), String.join(", ", missing)));
+        }
+        if (!maybeInCode.isEmpty()) {
+            messages.add(String.format("%d of %d Spring endpoints not found in Quarkus annotations: %s."
+                    + " Check the routes registered in code by %s",
+                    maybeInCode.size(), spring.size(), String.join(", ", maybeInCode),
+                    String.join(", ", quarkusRoutesInCode)));
+        }
+        if (messages.isEmpty()) {
             report.add(new ValidationResult(rule, Status.PASSED,
                     String.format("All %d Spring endpoints found in Quarkus", spring.size())));
         } else {
-            report.add(new ValidationResult(rule, Status.FAILED,
-                    String.format("%d of %d Spring endpoints missing in Quarkus: %s",
-                            missing.size(), spring.size(), String.join(", ", missing))));
+            report.add(new ValidationResult(rule, missing.isEmpty() ? Status.WARNING : Status.FAILED,
+                    String.join(". ", messages)));
         }
 
         List<String> extra = quarkusByKey.entrySet().stream()
@@ -183,6 +307,15 @@ public class RestValidator implements Validator {
         }
         String pathSuffix = " " + templateOf(springEndpoint.path());
         return quarkusKeys.stream().filter(k -> k.endsWith(pathSuffix)).toList();
+    }
+
+    /** The verbs that Quarkus declares on the same path template. */
+    private static List<String> verbsOnPath(String path, Set<String> quarkusKeys) {
+        String pathSuffix = " " + templateOf(path);
+        return quarkusKeys.stream()
+                .filter(k -> k.endsWith(pathSuffix))
+                .map(k -> k.substring(0, k.indexOf(' ')))
+                .toList();
     }
 
     private void compareEndpoint(RestEndpoint spring, RestEndpoint quarkus, List<String> matchedKeys,
@@ -390,13 +523,15 @@ public class RestValidator implements Validator {
     }
 
     /**
-     * Removes packages and spaces, and boxes primitives so that {@code long} and {@code Long} match.
+     * Removes packages, type annotations and spaces, and boxes primitives so that {@code long} and {@code Long} match.
      */
     static String normalizeType(String type) {
         if (type == null || type.isBlank()) {
             return null;
         }
-        String t = type.replaceAll("\\s+", "")
+        // type-use annotations such as List<@Valid PetDto> do not change the type
+        String t = type.replaceAll("@[\\w.]+(\\([^)]*\\))?", "")
+                .replaceAll("\\s+", "")
                 .replaceAll("\\b(?:[a-z_][\\w]*\\.)+([A-Z])", "$1");
         return BOXED.getOrDefault(t, t);
     }

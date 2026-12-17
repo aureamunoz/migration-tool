@@ -200,4 +200,28 @@ class JavaTypeExtractorTest {
             assertEquals("Simple", types.get(0).fqn());
         }
     }
+
+    @Test
+    void extractInterfaceConstantsWithInitializer() {
+        // interface constants, with their initializer: used to resolve paths such as value = OwnersApi.PATH_OWNER
+        String source = """
+                package com.example;
+
+                public interface OwnersApi {
+                    String PATH_OWNERS = "/owners";
+                    String PATH_OWNER = PATH_OWNERS + "/{ownerId}";
+                    int[] SIZES = {1, 2};
+                }
+                """;
+
+        try (var ts = TreeSitter.create()) {
+            JavaTypeDeclaration iface = JavaTypeExtractor.extract(ts, new JavaSource("OwnersApi.java", source)).get(0);
+
+            assertEquals(3, iface.fields().size());
+            assertEquals("PATH_OWNERS", iface.fields().get(0).name());
+            assertEquals("\"/owners\"", iface.fields().get(0).initializer());
+            assertEquals("PATH_OWNERS + \"/{ownerId}\"", iface.fields().get(1).initializer());
+            assertEquals("{1, 2}", iface.fields().get(2).initializer());
+        }
+    }
 }
