@@ -7,12 +7,13 @@ import dev.snowdrop.mtool.model.validate.ValidationResult.Status;
 import dev.snowdrop.mtool.model.validate.ValidationRule;
 import dev.snowdrop.mtool.model.validate.rest.RestEndpoint;
 import dev.snowdrop.mtool.model.validate.rest.RestParameter;
+import dev.snowdrop.mtool.project.ApplicationConfig;
+import dev.snowdrop.mtool.project.ProjectFiles;
 import dev.snowdrop.mtool.scanner.analyzer.JavaAnalyzer;
 import dev.snowdrop.mtool.validate.Validator;
 import org.jboss.logging.Logger;
 
 import java.io.IOException;
-import java.io.Reader;
 import java.nio.file.Files;
 import java.nio.file.Path;
 import java.util.ArrayList;
@@ -21,7 +22,7 @@ import java.util.LinkedHashSet;
 import java.util.List;
 import java.util.Map;
 import java.util.Objects;
-import java.util.Properties;
+import java.util.Optional;
 import java.util.Set;
 import java.util.regex.Pattern;
 import java.util.stream.Collectors;
@@ -39,7 +40,8 @@ import java.util.stream.Collectors;
  * <p>
  * Sources generated in {@code target/generated-sources} (or {@code build/generated/sources}) are read
  * too, since openapi-generator puts the mapped interfaces there. Endpoint paths get the prefix of
- * {@code quarkus.rest.path} or {@code spring.mvc.servlet.path} from {@code application.properties}.
+ * {@code quarkus.rest.path} or {@code spring.mvc.servlet.path} from {@code application.properties} or
+ * {@code application.yaml}.
  * The context path ({@code server.servlet.context-path}, {@code quarkus.http.root-path}) is ignored.
  * </p>
  *
@@ -138,24 +140,17 @@ public class RestValidator implements Validator {
         return ("/" + path).contains("/src/test/");
     }
 
-    /** The endpoint path prefix set in {@code src/main/resources/application.properties}, or "". */
+    /**
+     * The endpoint path prefix set in {@code application.properties} or {@code application.yaml}/{@code .yml}
+     * of {@code src/main/resources}, or "". YAML wins, as in {@link ApplicationConfig}.
+     */
     static String basePath(Path projectPath) {
-        Path file = projectPath.resolve("src/main/resources/application.properties");
-        if (!Files.isRegularFile(file)) {
-            return "";
-        }
-        Properties properties = new Properties();
-        try (Reader reader = Files.newBufferedReader(file)) {
-            properties.load(reader);
-        } catch (IOException | IllegalArgumentException e) {
-            logger.warnf("Cannot read %s: %s", file, e.getMessage());
-            return "";
-        }
+        ApplicationConfig config = ProjectFiles.scan(projectPath).applicationConfig();
         for (String key : BASE_PATH_PROPERTIES) {
-            String value = properties.getProperty(key);
             // a value with ${...} expressions is not resolved
-            if (value != null && !value.isBlank() && !value.contains("${")) {
-                return value.trim();
+            Optional<String> value = config.get(key).filter(v -> !v.contains("${"));
+            if (value.isPresent()) {
+                return value.get().trim();
             }
         }
         return "";

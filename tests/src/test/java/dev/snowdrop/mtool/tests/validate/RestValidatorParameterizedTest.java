@@ -398,6 +398,27 @@ class RestValidatorParameterizedTest {
         assertThat(report.getResults()).noneMatch(r -> r.evidence().contains("/stub"));
     }
 
+    @ParameterizedTest(name = "{0}")
+    @MethodSource("analyzers")
+    void readsBasePathFromYaml(JavaAnalyzer analyzer) throws IOException {
+        Path spring = createProject(tempDir.resolve("spring"), SPRING_OWNER_CONTROLLER);
+        createSources(spring.resolve("target/generated-sources/openapi/src/main/java/com/example"), SPRING_OWNERS_API);
+        Path quarkus = createProject(tempDir.resolve("quarkus"), QUARKUS_OWNERS_JAXRS_API, QUARKUS_OWNER_RESOURCE);
+        Path resources = quarkus.resolve("src/main/resources");
+        Files.createDirectories(resources);
+        Files.writeString(resources.resolve("application.yml"), """
+                quarkus:
+                  rest:
+                    path: /api
+                """);
+
+        ValidationReport report = new RestValidator(analyzer, spring).validate(quarkus);
+
+        assertThat(report.failed()).as(failures(report)).isZero();
+        assertThat(report.getResults()).anyMatch(r -> r.status() == Status.PASSED
+                && r.rule().name().equals("GET /api/owners"));
+    }
+
     // --- Helpers ---
 
     private static RestEndpoint endpoint(List<RestEndpoint> endpoints, String httpMethod) {
