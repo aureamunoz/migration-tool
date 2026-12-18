@@ -24,12 +24,14 @@
         <assertj.version>3.27.7</assertj.version>
         <gson.version>2.13.2</gson.version>
         <jackson.version>2.18.0</jackson.version>
+        <javaparser.version>3.29.0</javaparser.version>
         <lombok.version>1.18.48</lombok.version>
         <openrewrite-recipe-bom.version>3.36.0</openrewrite-recipe-bom.version>
         <quarkus-mcp-server.version>2.0.2</quarkus-mcp-server.version>
         <quarkus.platform.version>3.40.1.1</quarkus.platform.version>
         <rewrite-client.version>0.3.4</rewrite-client.version>
         <spring-boot.version>4.2.0</spring-boot.version>
+        <treesitter4j.version>0.1.1</treesitter4j.version>
 
         <maven-compiler-plugin.version>3.16.0</maven-compiler-plugin.version>
         <maven-jar-plugin.version>3.5.1</maven-jar-plugin.version>
@@ -121,7 +123,14 @@
             <dependency>
                 <groupId>io.roastedroot</groupId>
                 <artifactId>treesitter4j</artifactId>
-                <version>0.1.1</version>
+                <version>${treesitter4j.version}</version>
+            </dependency>
+
+            <!-- Java parser -->
+            <dependency>
+                <groupId>com.github.javaparser</groupId>
+                <artifactId>javaparser-symbol-solver-core</artifactId>
+                <version>${javaparser.version}</version>
             </dependency>
 
             <!-- ASCII Table for better table formatting -->
