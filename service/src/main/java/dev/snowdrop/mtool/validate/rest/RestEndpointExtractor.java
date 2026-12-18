@@ -593,8 +593,8 @@ public class RestEndpointExtractor {
             String fieldName = ref.substring(dot + 1);
             for (JavaTypeDeclaration type : hierarchy(owner)) {
                 for (JavaField field : type.fields()) {
-                    if (fieldName.equals(field.name()) && field.initializer() != null) {
-                        Value value = toValue(field.initializer(), type, this, depth + 1);
+                    if (fieldName.equals(field.name()) && field.initialValue() != null) {
+                        Value value = toValue(field.initialValue(), type, this, depth + 1);
                         return value.literal() ? value.text() : null;
                     }
                 }

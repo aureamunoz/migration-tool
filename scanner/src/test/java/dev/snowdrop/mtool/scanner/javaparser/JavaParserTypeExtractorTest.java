@@ -289,8 +289,8 @@ class JavaParserTypeExtractorTest {
     }
 
     @Test
-    void extract_interface_constants_with_initializer() {
-        // interface constants, with their initializer: used to resolve paths such as value = OwnersApi.PATH_OWNER
+    void extract_interface_constants_with_initial_value() {
+        // interface constants, with their initial value: used to resolve paths such as value = OwnersApi.PATH_OWNER
         // @formatter:off
         JavaSource source = new JavaSource("OwnersApi.java", """
                 package com.example;
@@ -307,8 +307,8 @@ class JavaParserTypeExtractorTest {
 
         assertEquals(3, iface.fields().size());
         assertEquals("PATH_OWNERS", iface.fields().get(0).name());
-        assertEquals("\"/owners\"", iface.fields().get(0).initializer());
-        assertEquals("PATH_OWNERS + \"/{ownerId}\"", iface.fields().get(1).initializer());
-        assertEquals("{ 1, 2 }", iface.fields().get(2).initializer());
+        assertEquals("\"/owners\"", iface.fields().get(0).initialValue());
+        assertEquals("PATH_OWNERS + \"/{ownerId}\"", iface.fields().get(1).initialValue());
+        assertEquals("{ 1, 2 }", iface.fields().get(2).initialValue());
     }
 }

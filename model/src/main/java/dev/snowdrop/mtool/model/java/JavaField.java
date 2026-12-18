@@ -8,7 +8,7 @@ import java.util.Set;
 /**
  * A field, or a constant of an interface.
  *
- * @param initializer the source text of the initializer, e.g. {@code "/owners"} with its quotes,
+ * @param initialValue the source text of the initial value, e.g. {@code "/owners"} with its quotes,
  *        or {@code null} when the field has none
  */
 public record JavaField(
@@ -16,7 +16,7 @@ public record JavaField(
         String typeName,
         Set<JavaModifier> modifiers,
         List<AnnotationInfo> annotations,
-        String initializer) {
+        String initialValue) {
 
     public JavaField(String name, String typeName, Set<JavaModifier> modifiers, List<AnnotationInfo> annotations) {
         this(name, typeName, modifiers, annotations, null);

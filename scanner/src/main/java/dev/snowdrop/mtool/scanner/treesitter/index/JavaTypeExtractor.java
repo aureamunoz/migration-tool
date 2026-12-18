@@ -221,7 +221,7 @@ public final class JavaTypeExtractor {
 
         String typeName = "";
         String fieldName = "";
-        String initializer = null;
+        String initialValue = null;
 
         for (int i = 0; i < fieldNode.namedChildCount(); i++) {
             TreeSitterNode child = fieldNode.namedChild(i);
@@ -236,7 +236,7 @@ public final class JavaTypeExtractor {
                     }
                     // name [dimensions] = value: the value is the last named child
                     TreeSitterNode last = child.namedChild(child.namedChildCount() - 1);
-                    initializer = last != null && !"identifier".equals(last.type()) && !"dimensions".equals(last.type())
+                    initialValue = last != null && !"identifier".equals(last.type()) && !"dimensions".equals(last.type())
                             ? last.text(source)
                             : null;
                 }
@@ -248,7 +248,7 @@ public final class JavaTypeExtractor {
         return new JavaField(fieldName, typeName,
                 Collections.unmodifiableSet(modifiers),
                 Collections.unmodifiableList(annotations),
-                initializer);
+                initialValue);
     }
 
     private static JavaMethod extractMethod(TreeSitterNode methodNode, String source) {
