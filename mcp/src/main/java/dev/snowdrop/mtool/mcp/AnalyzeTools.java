@@ -19,7 +19,10 @@ import com.fasterxml.jackson.annotation.JsonInclude;
 import com.fasterxml.jackson.core.JsonProcessingException;
 import com.fasterxml.jackson.databind.ObjectMapper;
 import dev.snowdrop.mtool.mcp.plan.AnalyzePlan;
+import dev.snowdrop.mtool.mcp.plan.AnalyzePlan.MapTo;
 import dev.snowdrop.mtool.mcp.plan.AnalyzePlan.PlanQuery;
+import dev.snowdrop.mtool.mcp.plan.OutputMapper;
+import dev.snowdrop.mtool.mcp.plan.OutputMapper.Output;
 import dev.snowdrop.mtool.mcp.plan.PlanLoader;
 import dev.snowdrop.mtool.mcp.service.MarkdownReport;
 import dev.snowdrop.mtool.mcp.service.ReportGenerator;
@@ -84,7 +87,13 @@ public class AnalyzeTools {
      * @param id id of the query in the report: the id of the plan query, or the query itself for an inline query
      * @param scanner scanner which must run the clauses, null to use the scanner of the plan (or the default one)
      */
-    record ParsedQuery(String id, String text, String description, String scanner, List<Query> clauses, String error) {
+    record ParsedQuery(String id, String text, String description, String scanner, List<Query> clauses, String error,
+            List<MapTo> mapTo) {
+
+        /** A query without {@code mapTo}, e.g. an inline query. */
+        ParsedQuery(String id, String text, String description, String scanner, List<Query> clauses, String error) {
+            this(id, text, description, scanner, clauses, error, List.of());
+        }
     }
 
     /**
@@ -94,7 +103,9 @@ public class AnalyzeTools {
     public record AnalyzeReport(String status, String summary, @JsonInclude(JsonInclude.Include.NON_NULL) String plan,
             String projectPath, String outputPath, int totalMatches, int invalidQueries,
             Map<String, Integer> matchesPerFileType,
-            @JsonInclude(JsonInclude.Include.NON_NULL) PreconditionReport precondition, List<QueryReport> queries) {
+            @JsonInclude(JsonInclude.Include.NON_NULL) PreconditionReport precondition,
+            @JsonInclude(JsonInclude.Include.NON_NULL) Map<String, Object> outputs,
+            @JsonInclude(JsonInclude.Include.NON_NULL) List<String> warnings, List<QueryReport> queries) {
     }
 
     /**
@@ -115,7 +126,8 @@ public class AnalyzeTools {
      * Result of the scan of a project, shared by the analyze tools.
      */
     record Analysis(String projectPath, String plan, int queryCount, int totalMatches, int errors,
-            List<QueryReport> queryReports, Map<String, Integer> matchesPerFileType, PreconditionReport precondition) {
+            List<QueryReport> queryReports, Map<String, Integer> matchesPerFileType, PreconditionReport precondition,
+            Outputs outputs) {
 
         /** The precondition was evaluated and is not met: the project does not match it. */
         boolean preconditionFailed() {
@@ -160,7 +172,40 @@ public class AnalyzeTools {
                     : preconditionFailed() ? STATUS_PRECONDITION_FAILED
                             : totalMatches > 0 ? STATUS_FOUND : STATUS_NO_MATCHES;
             return new AnalyzeReport(status, summary(), plan, projectPath, outputPath, totalMatches, errors,
-                    matchesPerFileType, precondition, queryReports);
+                    matchesPerFileType, precondition, outputs == null ? null : outputs.values(),
+                    outputs == null ? null : outputs.warnings(), queryReports);
+        }
+    }
+
+    /**
+     * Values of the fields of migration-spec.yaml computed with the {@code mapTo} of the plan queries (F2 of #472), in
+     * the order of the plan. {@code warnings} tells why a field has no value, prefixed by the id of the query.
+     */
+    record Outputs(Map<String, Object> values, List<String> warnings) {
+
+        /** {@code null} when no query has a {@code mapTo}: the report then has no outputs. */
+        static Outputs of(List<ParsedQuery> queries) {
+            return queries.stream().anyMatch(q -> !q.mapTo().isEmpty())
+                    ? new Outputs(new LinkedHashMap<>(), new ArrayList<>())
+                    : null;
+        }
+
+        void add(ParsedQuery query, List<Result> matches) {
+            for (MapTo mapTo : query.mapTo()) {
+                Output output = OutputMapper.map(mapTo, matches);
+                if (output.value() != null) {
+                    values.put(output.to(), output.value());
+                }
+                if (output.warning() != null) {
+                    warnings.add(query.id() + ": " + output.warning());
+                }
+            }
+        }
+
+        /** The warnings, {@code null} when there is none: the report then has no warnings. */
+        @Override
+        public List<String> warnings() {
+            return warnings.isEmpty() ? null : warnings;
         }
     }
 
@@ -416,8 +461,9 @@ public class AnalyzeTools {
         }
         return clauses.isEmpty()
                 ? new ParsedQuery(planQuery.id(), text, planQuery.description(), planQuery.scanner(), List.of(),
-                        "query cannot be parsed with the query language, e.g. 'find all java.class'")
-                : new ParsedQuery(planQuery.id(), text, planQuery.description(), planQuery.scanner(), clauses, null);
+                        "query cannot be parsed with the query language, e.g. 'find all java.class'", planQuery.mapTo())
+                : new ParsedQuery(planQuery.id(), text, planQuery.description(), planQuery.scanner(), clauses, null,
+                        planQuery.mapTo());
     }
 
     private static List<Query> clauses(QueryVisitor visitor) {
@@ -453,13 +499,15 @@ public class AnalyzeTools {
                 } else {
                     LOG.infof("Precondition not met for the project %s: %s", projectPath, queries.precondition());
                 }
+                // The queries are not run: no value of migration-spec.yaml
                 return new Analysis(projectPath, queries.plan(), queries.queries().size(), 0, 0, List.of(),
-                        Map.of(), precondition);
+                        Map.of(), precondition, null);
             }
         }
 
         List<QueryReport> queryReports = new ArrayList<>();
         Map<String, Integer> matchesPerFileType = new LinkedHashMap<>();
+        Outputs outputs = Outputs.of(queries.queries());
         int totalMatches = 0;
         int errors = 0;
 
@@ -483,9 +531,13 @@ public class AnalyzeTools {
             results.matchesPerFileType().forEach((type, count) -> matchesPerFileType.merge(type, count, Integer::sum));
             queryReports.add(new QueryReport(query.id(), query.text(), query.description(), results.scanner(),
                     results.matches().size(), results.matches(), null));
+            if (outputs != null) {
+                // A query in error gives no value: its error is in its query report
+                outputs.add(query, results.matches());
+            }
         }
         return new Analysis(projectPath, queries.plan(), queries.queries().size(), totalMatches, errors, queryReports,
-                matchesPerFileType, precondition);
+                matchesPerFileType, precondition, outputs);
     }
 
     /**
