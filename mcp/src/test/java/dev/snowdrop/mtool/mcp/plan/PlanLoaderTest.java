@@ -5,6 +5,7 @@ import java.nio.file.Files;
 import java.nio.file.Path;
 import java.util.List;
 
+import dev.snowdrop.mtool.mcp.plan.AnalyzePlan.MapTo;
 import dev.snowdrop.mtool.mcp.plan.AnalyzePlan.PlanQuery;
 import org.junit.jupiter.api.Test;
 import org.junit.jupiter.api.io.TempDir;
@@ -204,5 +205,114 @@ class PlanLoaderTest {
                   - {id: java-classes, query: find all java.class}
                 """);
         assertThrows(IllegalArgumentException.class, () -> PlanLoader.load(plan));
+    }
+
+    // F2 of #472: mapTo turns the matches of a query into the value of a field of migration-spec.yaml
+
+    @Test
+    void loadPlanWithMapTo() throws IOException {
+        AnalyzePlan plan = PlanLoader.load(write("plan.yml", """
+                queries:
+                  - id: spring-kafka
+                    query: find java.import is 'org.springframework.kafka.*'
+                    mapTo:
+                      - from: exists
+                        to: detected_features.spring_kafka
+                  - id: spring-boot-version
+                    query: find application.framework.version is 'spring-boot'
+                    scanner: application
+                    mapTo:
+                      - from: result.version
+                        to: source_technology.spring_boot_version
+                  - id: components
+                    query: find java.annotation is 'Service'
+                    mapTo:
+                      - {from: complexity, to: metadata.complexity}
+                      - {from: count, to: metadata.components}
+                  - id: java-classes
+                    query: find all java.class
+                """));
+        assertEquals(List.of(new MapTo("exists", "detected_features.spring_kafka")), plan.queries().get(0).mapTo());
+        assertEquals(List.of(new MapTo("result.version", "source_technology.spring_boot_version")),
+                plan.queries().get(1).mapTo());
+        assertEquals(List.of(new MapTo("complexity", "metadata.complexity"), new MapTo("count", "metadata.components")),
+                plan.queries().get(2).mapTo());
+        // No mapTo: an empty list, the query only adds its matches to the report
+        assertEquals(List.of(), plan.queries().get(3).mapTo());
+    }
+
+    @Test
+    void mapToWithoutFromOrToIsRejected() throws IOException {
+        assertEquals("query #1 'spring-kafka': mapTo #1 has no 'from'", error("""
+                queries:
+                  - id: spring-kafka
+                    query: find java.import is 'org.springframework.kafka.*'
+                    mapTo:
+                      - to: detected_features.spring_kafka
+                """));
+        assertEquals("query #1 'spring-kafka': mapTo #1 has no 'to'", error("""
+                queries:
+                  - id: spring-kafka
+                    query: find java.import is 'org.springframework.kafka.*'
+                    mapTo:
+                      - from: exists
+                """));
+    }
+
+    @Test
+    void unknownFromIsRejected() throws IOException {
+        for (String from : List.of("exist", "version", "result", "result.", "result..version", "matches.version")) {
+            assertEquals("query #1 'spring-kafka': mapTo #1: unknown 'from' '" + from + "', use exists, count, "
+                    + "complexity or the path of a field of the match, e.g. result.version", error("""
+                            queries:
+                              - id: spring-kafka
+                                query: find java.import is 'org.springframework.kafka.*'
+                                mapTo:
+                                  - {from: '%s', to: detected_features.spring_kafka}
+                            """.formatted(from)), from);
+        }
+    }
+
+    @Test
+    void toMustBeADottedPath() throws IOException {
+        for (String to : List.of("Detected_Features.spring_kafka", "detected_features/spring_kafka",
+                "detected-features.spring-kafka", ".spring_kafka", "detected_features.")) {
+            assertEquals("query #1 'spring-kafka': mapTo #1: the 'to' '" + to + "' must be a path of "
+                    + "migration-spec.yaml in snake_case, e.g. detected_features.spring_kafka", error("""
+                            queries:
+                              - id: spring-kafka
+                                query: find java.import is 'org.springframework.kafka.*'
+                                mapTo:
+                                  - {from: exists, to: '%s'}
+                            """.formatted(to)), to);
+        }
+    }
+
+    @Test
+    void toMustBeUnique() throws IOException {
+        // Two queries cannot write the same field: one value would silently replace the other
+        assertEquals("query #2 'kafka-listeners': mapTo #1: 'detected_features.spring_kafka' is already written by "
+                + "the query 'spring-kafka'", error("""
+                        queries:
+                          - id: spring-kafka
+                            query: find java.import is 'org.springframework.kafka.*'
+                            mapTo:
+                              - {from: exists, to: detected_features.spring_kafka}
+                          - id: kafka-listeners
+                            query: find java.annotation is 'KafkaListener'
+                            mapTo:
+                              - {from: exists, to: detected_features.spring_kafka}
+                        """));
+    }
+
+    @Test
+    void unknownFieldOfMapToIsRejected() throws IOException {
+        assertTrue(error("""
+                queries:
+                  - id: spring-kafka
+                    query: find java.import is 'org.springframework.kafka.*'
+                    mapTo:
+                      - {from: exists, target: detected_features.spring_kafka}
+                """).startsWith("Unrecognized field \"target\""));
     }
 }
