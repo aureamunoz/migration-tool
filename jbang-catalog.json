@@ -12,6 +12,14 @@
     "mcp-http": {
       "description": "Quarkus MCP server of the migration tool (HTTP transport)",
       "script-ref": "dev.snowdrop.mtool:mcp:RELEASE:http"
+    },
+    "analyze-app": {
+      "description": "Analyze an application with the Quarkit MCP server called over HTTP (analyze skill, scenario 1bis)",
+      "script-ref": "mcp/skills/analyze/code/scripts/AnalyzeApp.java"
+    },
+    "list-tools": {
+      "description": "List the tools of the Quarkit MCP server and their parameters",
+      "script-ref": "mcp/skills/analyze/code/scripts/ListTools.java"
     }
   },
   "templates": {}

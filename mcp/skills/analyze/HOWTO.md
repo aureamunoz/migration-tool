@@ -1,8 +1,9 @@
 # How To guide
 
 This guide explains how to set up the project able to use the `quarkit_analyze` mcp tool. By default, the tool saves
-the reports itself (scenario 1, using the plan [plans/java-app-v2.yml](plans/java-app-v2.yml)); with
-`return_json=true`, it saves no file and returns the JSON report to the agent, which writes it (scenario 2).
+the reports itself (scenario 1, using the plan [plans/java-app-v2.yml](plans/java-app-v2.yml)). In scenario 1bis, the
+agent calls no MCP tool: it runs a JBang script which calls the MCP server over HTTP (MCP "code execution" pattern).
+With `return_json=true`, the tool saves no file and returns the JSON report to the agent, which writes it (scenario 2).
 
 ## Instructions
 
@@ -32,14 +33,15 @@ it. This guide writes the reports to `/path/to/quarkit/applications/reports/` an
 
 ## AI scenario
 
-There are 2 scenarios, depending on who writes the reports:
+There are 3 scenarios, depending on who calls the tool and who writes the reports:
 
 | Scenario | Queries | JSON report | Other reports (next to the JSON file) |
 |----------|---------|-------------|---------------------------------------|
 | 1 | From the plan `java-app-v2.yml` given in the prompt (`plan: ...`) | Written by the MCP server (default) | Written by the MCP server, depending on `report_type` given in the prompt |
+| 1bis | Same as scenario 1, but the agent has no MCP tool: it runs the JBang script `code/scripts/AnalyzeApp.java`, which calls the MCP server over HTTP | Written by the MCP server | Written by the MCP server, depending on `report_type` |
 | 2 | Inline, in the skill | Written by the agent: the tool is called with `return_json=true` | Markdown report built by the agent with `jq` (`report.jq`, one Bash call) |
 
-`report_type` (scenario 1 only) is passed to the `quarkit_analyze` tool:
+`report_type` (scenarios 1 and 1bis) is passed to the `quarkit_analyze` tool:
 
 | `report_type` | Files written by the MCP server |
 |---------------|---------------------------------|
@@ -97,6 +99,49 @@ acp run -a claude-acp \
   -p "Analyze the application with tools. Project_path is: /path/to/quarkit/applications/spring-boot-todo-app. output_path: /path/to/quarkit/applications/reports/quarkit-analyze.json. plan: /path/to/quarkit/mcp/skills/analyze/plans/java-app-v2.yml. report_type: markdown"
 ```
 
+### Scenario 1bis: the agent runs a JBang script which calls the MCP server (code execution)
+
+**Description**: Same analysis and reports as scenario 1, but the agent is started **without** the MCP server
+(`--mcp-server` is not passed): it has no `quarkit_analyze` tool. The skill tells it to run, with Bash, the JBang
+script [code/scripts/AnalyzeApp.java](code/scripts/AnalyzeApp.java), which calls the tool over HTTP and prints only
+`status`, `precondition`, `summary` and `outputPath`. This applies the pattern described in
+[Code execution with MCP](https://www.anthropic.com/research/code-execution-with-mcp): the tools are presented as code
+(the Java API [code/api](code/api), described in [code/README.md](code/README.md)), the agent reads them only when it
+needs them, and the intermediate results stay in the script.
+
+```
+prompt ─▶ skill scenario-1bis ─▶ Bash: jbang AnalyzeApp.java ─▶ api/Quarkit.analyze() ─▶ api/McpClient
+        ─▶ POST $QUARKIT_MCP_URL (tools/call quarkit_analyze) ─▶ the server saves the reports
+        ◀─ the script prints 4 lines ◀─ the agent prints the summary and the paths
+```
+
+For a question the script does not answer, the agent writes its own JBang script with the API (see
+[code/README.md](code/README.md)). `jbang list-tools@snowdrop/quarkit` lists the tools of the server and their
+parameters, to check that the API matches them.
+
+The skill runs in the project of the user, which doesn't contain the script: it calls it through the alias
+`analyze-app` of the [jbang-catalog.json](../../../jbang-catalog.json) (`jbang analyze-app@snowdrop/quarkit ...`), which
+works from any directory.
+
+**Prerequisites**: [JBang](https://www.jbang.dev/download/) and Java 21+ on the machine of the agent, the MCP server
+running in `TERMINAL 1` (`QUARKIT_MCP_URL`, default `http://localhost:8080/mcp`), and the agent allowed to run
+`jbang` with its Bash tool.
+
+```shell
+# TERMINAL 2
+acp run -a claude-acp \
+  --backup no \
+  -s ./mcp/skills/analyze/scenario-1bis/SKILL.md \
+  -p "Analyze the application with tools. Project_path is: /path/to/quarkit/applications/spring-boot-todo-app. output_path: /path/to/quarkit/applications/reports/quarkit-analyze.json. plan: /path/to/quarkit/mcp/skills/analyze/plans/java-app-v2.yml. report_type: markdown"
+```
+
+The script can also be run without agent, from any directory (or from a clone with
+`jbang mcp/skills/analyze/code/scripts/AnalyzeApp.java`):
+```shell
+jbang analyze-app@snowdrop/quarkit --project /path/to/quarkit/applications/spring-boot-todo-app \
+  --plan /path/to/quarkit/mcp/skills/analyze/plans/java-app-v2.yml --type md
+```
+
 ### Scenario 2: Agent writes the JSON report produced by MCP
 
 **Description**: The skill calls the `quarkit_analyze` mcp tool with the parameter: `return_json: true`: the tool analyzes a java application, saves no file and returns only the JSON report, as text. The agent saves the report to the `output_path` file, then builds the Markdown report with `jq`.
@@ -115,8 +160,8 @@ acp run -a claude-acp \
 
 ### Measure the time and tokens of the scenarios
 
-The script `mcp/scripts/run-scenarios.sh` (or `run-scenarios.fish`) runs scenario 1 (plan `java-app-v2.yml`,
-`report_type: md` by default; `-t` to change it, e.g. `-t yml`. The tool writes one report type per call:
+The script `mcp/scripts/run-scenarios.sh` (or `run-scenarios.fish`) runs scenario 1, 1bis (plan `java-app-v2.yml`,
+`report_type: json` by default, i.e. the JSON report only; `-t` to change it, e.g. `-t md` or `-t yml`. The tool writes one report type per call:
 `-t json,md,yml` runs scenario 1 three times, one run per type) and scenario 2 (Markdown report built with `jq`) with
 `claude-acp` and `bob`, and appends a row per run to the Markdown table `mcp-skill-analyze_report.md`: time measured,
 and tokens consumed by the agent session. `claude-acp` saves the tokens per call (input, cache write, cache read,
@@ -125,6 +170,7 @@ output); `bob` only saves the cost of the task and the context tokens of its las
 ```shell
 ./mcp/scripts/run-scenarios.sh                      # all the agents and scenarios
 ./mcp/scripts/run-scenarios.sh -a bob -s 1          # one agent, one scenario
+./mcp/scripts/run-scenarios.sh -s 1 -s 1bis         # MCP tool call vs JBang script
 ./mcp/scripts/run-scenarios.sh -s 1 -t yml          # scenario 1 with report_type: yml
 ./mcp/scripts/run-scenarios.sh -s 1 -t json,md,yml  # 3 runs of scenario 1: JSON only, JSON + Markdown, JSON + YAML
 PLAN_PATH=/path/to/plan.yml ./mcp/scripts/run-scenarios.sh -s 1  # scenario 1 with another plan
