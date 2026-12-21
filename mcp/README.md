@@ -201,6 +201,9 @@ With `result.<field>`, the query must return one value:
   The first value is never taken silently: filter the query instead, e.g. `is 'spring-boot'` (`find application.framework.version` also returns `spring`).
 - A field which the match does not have (e.g. a typo) gives no value and a warning.
 
+The fields of the match depend on the query.
+[Results of the queries](docs/query-results.md) lists, for each query, the scanner, the match and its fields.
+
 The query itself does not change: it selects the matches, `mapTo` computes the value.
 
 The JSON report then has two more fields:
