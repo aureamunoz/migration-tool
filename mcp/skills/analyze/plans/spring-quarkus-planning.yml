@@ -19,19 +19,22 @@ queries:
     query: find application.buildtool
     scanner: application
     mapTo:
-      - {from: result.name, to: source_technology.build_tool}
+      - from: result.name
+        to: source_technology.build_tool
   - id: spring-boot-version
     description: Spring Boot version of the application
     query: find application.framework.version is 'spring-boot'
     scanner: application
     mapTo:
-      - {from: result.version, to: source_technology.spring_boot_version}
+      - from: result.version
+        to: source_technology.spring_boot_version
   - id: java-version
     description: Java level the application compiles for
     query: find application.java.version
     scanner: application
     mapTo:
-      - {from: result.version, to: source_technology.java_version}
+      - from: result.version
+        to: source_technology.java_version
 
   # detected_features: an annotation with its FQN also checks the imports of the file,
   # an import with 'pkg.*' includes the subpackages
@@ -41,7 +44,8 @@ queries:
       find java.annotation is 'org.springframework.web.bind.annotation.RestController'
       OR find java.annotation is 'org.springframework.stereotype.Controller'
     mapTo:
-      - {from: exists, to: detected_features.spring_web}
+      - from: exists
+        to: detected_features.spring_web
   - id: spring-data-jpa
     description: JpaRepository or @Entity
     query: >-
@@ -49,42 +53,51 @@ queries:
       OR find java.annotation is 'jakarta.persistence.Entity'
       OR find java.annotation is 'javax.persistence.Entity'
     mapTo:
-      - {from: exists, to: detected_features.spring_data_jpa}
+      - from: exists
+        to: detected_features.spring_data_jpa
   - id: spring-security
     description: Spring Security types (@EnableWebSecurity, @PreAuthorize, SecurityFilterChain...) or a SecurityConfig class
     query: find java.import is 'org.springframework.security.*' OR find java.class is 'SecurityConfig'
     mapTo:
-      - {from: exists, to: detected_features.spring_security}
+      - from: exists
+        to: detected_features.spring_security
   - id: spring-kafka
     description: '@KafkaListener, KafkaTemplate...'
     query: find java.import is 'org.springframework.kafka.*'
     mapTo:
-      - {from: exists, to: detected_features.spring_kafka}
+      - from: exists
+        to: detected_features.spring_kafka
   - id: spring-rabbitmq
     description: '@RabbitListener, RabbitTemplate...'
     query: find java.import is 'org.springframework.amqp.*'
     mapTo:
-      - {from: exists, to: detected_features.spring_rabbitmq}
+      - from: exists
+        to: detected_features.spring_rabbitmq
   - id: spring-jms
     description: '@JmsListener, JmsTemplate...'
     query: find java.import is 'org.springframework.jms.*'
     mapTo:
-      - {from: exists, to: detected_features.spring_jms}
+      - from: exists
+        to: detected_features.spring_jms
   - id: spring-scheduled
     description: '@Scheduled of Spring (not the one of Quarkus)'
     query: find java.annotation is 'org.springframework.scheduling.annotation.Scheduled'
     mapTo:
-      - {from: exists, to: detected_features.spring_scheduled}
+      - from: exists
+        to: detected_features.spring_scheduled
   - id: spring-cache
     description: '@Cacheable or @CacheEvict of Spring (not the ones of JCache)'
     query: >-
       find java.annotation is 'org.springframework.cache.annotation.Cacheable'
       OR find java.annotation is 'org.springframework.cache.annotation.CacheEvict'
     mapTo:
-      - {from: exists, to: detected_features.spring_cache}
+      - from: exists
+        to: detected_features.spring_cache
 
-  # metadata: controllers, services, repositories and entities
-  # (< 10 low, 10-50 medium, > 50 high). Limit: a repository without @Repository is not counted
+  # metadata.complexity: 'complexity' counts the matches of the query and gives a level,
+  # low (< 10), medium (10 to 50) or high (> 50), as in planning.md.
+  # The query matches the controllers, services, repositories and entities.
+  # Limit: a repository without @Repository is not counted
   - id: components
     description: Controllers, services, repositories and entities
     query: >-
@@ -95,4 +108,5 @@ queries:
       OR find java.annotation is 'jakarta.persistence.Entity'
       OR find java.annotation is 'javax.persistence.Entity'
     mapTo:
-      - {from: complexity, to: metadata.complexity}
+      - from: complexity
+        to: metadata.complexity
