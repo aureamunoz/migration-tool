@@ -1,0 +1,98 @@
+#
+# Plan processed by the MCP tool :: quarkit_analyze (issue #472).
+# It computes the facts of migration-spec.yaml used by the planning module of the migrate-spring-to-quarkus skill:
+# source_technology, detected_features (without view_layer) and metadata.complexity. The detection follows
+# planning.md, Step 1 (quarkusio/skills).
+#
+# Each query has a 'mapTo': 'from' tells how the value is computed from the matches of the query (exists, count,
+# complexity or a field of the match, e.g. result.version), 'to' is the field of migration-spec.yaml.
+# The values are in the 'outputs' of the JSON report, and 'warnings' tells why a field has no value.
+#
+name: Facts of migration-spec.yaml for a Spring Boot application
+scanner: treesitter
+
+precondition: find application.framework is 'spring-boot'
+queries:
+  # source_technology
+  - id: build-tool
+    description: Build tool of the application (Maven or Gradle)
+    query: find application.buildtool
+    scanner: application
+    mapTo:
+      - {from: result.name, to: source_technology.build_tool}
+  - id: spring-boot-version
+    description: Spring Boot version of the application
+    query: find application.framework.version is 'spring-boot'
+    scanner: application
+    mapTo:
+      - {from: result.version, to: source_technology.spring_boot_version}
+  - id: java-version
+    description: Java level the application compiles for
+    query: find application.java.version
+    scanner: application
+    mapTo:
+      - {from: result.version, to: source_technology.java_version}
+
+  # detected_features: an annotation with its FQN also checks the imports of the file,
+  # an import with 'pkg.*' includes the subpackages
+  - id: spring-web
+    description: '@RestController or @Controller'
+    query: >-
+      find java.annotation is 'org.springframework.web.bind.annotation.RestController'
+      OR find java.annotation is 'org.springframework.stereotype.Controller'
+    mapTo:
+      - {from: exists, to: detected_features.spring_web}
+  - id: spring-data-jpa
+    description: JpaRepository or @Entity
+    query: >-
+      find java.import is 'org.springframework.data.jpa.repository.JpaRepository'
+      OR find java.annotation is 'jakarta.persistence.Entity'
+      OR find java.annotation is 'javax.persistence.Entity'
+    mapTo:
+      - {from: exists, to: detected_features.spring_data_jpa}
+  - id: spring-security
+    description: Spring Security types (@EnableWebSecurity, @PreAuthorize, SecurityFilterChain...) or a SecurityConfig class
+    query: find java.import is 'org.springframework.security.*' OR find java.class is 'SecurityConfig'
+    mapTo:
+      - {from: exists, to: detected_features.spring_security}
+  - id: spring-kafka
+    description: '@KafkaListener, KafkaTemplate...'
+    query: find java.import is 'org.springframework.kafka.*'
+    mapTo:
+      - {from: exists, to: detected_features.spring_kafka}
+  - id: spring-rabbitmq
+    description: '@RabbitListener, RabbitTemplate...'
+    query: find java.import is 'org.springframework.amqp.*'
+    mapTo:
+      - {from: exists, to: detected_features.spring_rabbitmq}
+  - id: spring-jms
+    description: '@JmsListener, JmsTemplate...'
+    query: find java.import is 'org.springframework.jms.*'
+    mapTo:
+      - {from: exists, to: detected_features.spring_jms}
+  - id: spring-scheduled
+    description: '@Scheduled of Spring (not the one of Quarkus)'
+    query: find java.annotation is 'org.springframework.scheduling.annotation.Scheduled'
+    mapTo:
+      - {from: exists, to: detected_features.spring_scheduled}
+  - id: spring-cache
+    description: '@Cacheable or @CacheEvict of Spring (not the ones of JCache)'
+    query: >-
+      find java.annotation is 'org.springframework.cache.annotation.Cacheable'
+      OR find java.annotation is 'org.springframework.cache.annotation.CacheEvict'
+    mapTo:
+      - {from: exists, to: detected_features.spring_cache}
+
+  # metadata: controllers, services, repositories and entities
+  # (< 10 low, 10-50 medium, > 50 high). Limit: a repository without @Repository is not counted
+  - id: components
+    description: Controllers, services, repositories and entities
+    query: >-
+      find java.annotation is 'org.springframework.web.bind.annotation.RestController'
+      OR find java.annotation is 'org.springframework.stereotype.Controller'
+      OR find java.annotation is 'org.springframework.stereotype.Service'
+      OR find java.annotation is 'org.springframework.stereotype.Repository'
+      OR find java.annotation is 'jakarta.persistence.Entity'
+      OR find java.annotation is 'javax.persistence.Entity'
+    mapTo:
+      - {from: complexity, to: metadata.complexity}

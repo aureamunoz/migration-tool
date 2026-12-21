@@ -912,6 +912,55 @@ public class McpToolsTest {
     }
 
     @Test
+    public void testSpringQuarkusPlanningPlan(@TempDir Path tempDir) throws IOException {
+        // The plan shipped for the planning module of the migration skill (#472): every field of the MVP has a value.
+        // Gradle: the Maven effective model cannot be built in the MCP test (aether LinkageError).
+        Files.writeString(tempDir.resolve("build.gradle"), """
+                plugins {
+                    id 'java'
+                    id 'org.springframework.boot' version '3.5.3'
+                }
+                java {
+                    sourceCompatibility = '17'
+                }
+                """);
+        Path src = Files.createDirectories(tempDir.resolve("src/main/java/com/example"));
+        Files.writeString(src.resolve("TaskController.java"), """
+                package com.example;
+
+                import org.springframework.kafka.annotation.KafkaListener;
+                import org.springframework.web.bind.annotation.RestController;
+
+                @RestController
+                public class TaskController {
+
+                    @KafkaListener(topics = "tasks")
+                    void onTask(String task) {
+                    }
+                }
+                """);
+        Path plan = Path.of("skills/analyze/plans/spring-quarkus-planning.yml");
+        assertTrue(Files.exists(plan), plan.toAbsolutePath().toString());
+
+        JsonObject report = analyzeToJson(tempDir, plan.toAbsolutePath());
+        assertNull(report.getValue("warnings"), report.toString());
+        assertEquals(new JsonObject()
+                .put("source_technology.build_tool", "Gradle")
+                .put("source_technology.spring_boot_version", "3.5.3")
+                .put("source_technology.java_version", "17")
+                .put("detected_features.spring_web", true)
+                .put("detected_features.spring_data_jpa", false)
+                .put("detected_features.spring_security", false)
+                .put("detected_features.spring_kafka", true)
+                .put("detected_features.spring_rabbitmq", false)
+                .put("detected_features.spring_jms", false)
+                .put("detected_features.spring_scheduled", false)
+                .put("detected_features.spring_cache", false)
+                .put("metadata.complexity", "low"),
+                report.getJsonObject("outputs"));
+    }
+
+    @Test
     public void testNoOutputsWhenThePreconditionIsNotMet(@TempDir Path tempDir, @TempDir Path planDir)
             throws IOException {
         Files.writeString(tempDir.resolve("build.gradle"), """
