@@ -1,6 +1,10 @@
 package dev.snowdrop.mtool.scanner.javaparser.index;
 
-import com.github.javaparser.StaticJavaParser;
+import com.github.javaparser.JavaParser;
+import com.github.javaparser.ParseProblemException;
+import com.github.javaparser.ParseResult;
+import com.github.javaparser.ParserConfiguration;
+import com.github.javaparser.ParserConfiguration.LanguageLevel;
 import com.github.javaparser.ast.CompilationUnit;
 import com.github.javaparser.ast.ImportDeclaration;
 import com.github.javaparser.ast.Modifier;
@@ -34,11 +38,33 @@ import java.util.Set;
 
 public final class JavaParserTypeExtractor {
 
+    /**
+     * Highest Java version we accept. A higher level also reads older code, so it must cover
+     * the newest code we analyze: usually the migrated Quarkus project.
+     * The JavaParser default (Java 11) rejects records and pattern matching.
+     */
+    public static final LanguageLevel LANGUAGE_LEVEL = LanguageLevel.JAVA_25;
+
     private JavaParserTypeExtractor() {
     }
 
+    /**
+     * Parses a Java source with {@link #LANGUAGE_LEVEL}.
+     * {@code StaticJavaParser} is not used: its configuration is global and defaults to Java 11.
+     *
+     * @throws ParseProblemException when the source has syntax errors
+     */
+    public static CompilationUnit parse(String sourceCode) {
+        JavaParser parser = new JavaParser(new ParserConfiguration().setLanguageLevel(LANGUAGE_LEVEL));
+        ParseResult<CompilationUnit> result = parser.parse(sourceCode);
+        if (!result.isSuccessful() || result.getResult().isEmpty()) {
+            throw new ParseProblemException(result.getProblems());
+        }
+        return result.getResult().get();
+    }
+
     public static List<JavaTypeDeclaration> extract(JavaSource source) {
-        CompilationUnit cu = StaticJavaParser.parse(source.sourceCode());
+        CompilationUnit cu = parse(source.sourceCode());
         String packageName = cu.getPackageDeclaration()
                 .map(pd -> pd.getNameAsString())
                 .orElse("");
@@ -105,13 +131,15 @@ public final class JavaParserTypeExtractor {
                         var.getNameAsString(),
                         fd.getElementType().asString(),
                         Collections.unmodifiableSet(extractModifiers(fd.getModifiers())),
-                        Collections.unmodifiableList(extractAnnotations(fd.getAnnotations()))));
+                        Collections.unmodifiableList(extractAnnotations(fd.getAnnotations())),
+                        var.getInitializer().map(Object::toString).orElse(null)));
             }
         }
 
         for (MethodDeclaration md : type.getMethods()) {
             List<JavaParameter> params = md.getParameters().stream()
-                    .map(p -> new JavaParameter(p.getNameAsString(), p.getTypeAsString()))
+                    .map(p -> new JavaParameter(p.getNameAsString(), p.getTypeAsString(),
+                            Collections.unmodifiableList(extractAnnotations(p.getAnnotations()))))
                     .toList();
 
             methods.add(new JavaMethod(

@@ -33,7 +33,7 @@ mvn test
 | `model` | Data model for rules, analysis reports, and configuration |
 | `parser` | Antlr grammar and generated code for the query language |
 | `scanner` | Pluggable scanners (OpenRewrite, Tree-sitter, JavaParser, Maven, file search) |
-| `service` | Validators (project-setup, persistence) and result services |
+| `service` | Validators (project-setup, persistence, rest, ui) and result services |
 | `mcp` | Quarkus MCP server exposing tools to AI agents |
 | `migration-cli` | Quarkus CLI application with [Aesh](https://aeshell.github.io/docs/aesh/) commands |
 | `openrewrite-recipes` | Custom OpenRewrite recipes for code transformation |

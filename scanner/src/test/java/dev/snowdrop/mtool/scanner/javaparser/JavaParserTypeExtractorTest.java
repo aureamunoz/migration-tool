@@ -23,6 +23,39 @@ import static org.junit.jupiter.api.Assertions.*;
 class JavaParserTypeExtractorTest {
 
     @Test
+    void extract_modern_java_syntax() {
+        // records (Java 16), instanceof patterns (Java 16) and switch patterns (Java 21)
+        // were rejected with the JavaParser default language level (Java 11)
+        // @formatter:off
+        JavaSource source = new JavaSource("Pages.java", """
+                package com.example;
+
+                public class Pages {
+                    record Page(int number, int size) {
+                    }
+
+                    String describe(Object o) {
+                        if (o instanceof Page p) {
+                            return "page " + p.number();
+                        }
+                        return switch (o) {
+                            case Integer i when i > 0 -> "positive";
+                            case Page(int n, int s) -> "page " + n;
+                            default -> "other";
+                        };
+                    }
+                }
+                """);
+        // @formatter:on
+
+        List<JavaTypeDeclaration> types = JavaParserTypeExtractor.extract(source);
+
+        assertEquals(1, types.size());
+        assertEquals("Pages", types.get(0).simpleName());
+        assertEquals(1, types.get(0).methods().size());
+    }
+
+    @Test
     void extract_symbols() {
         // @formatter:off
         JavaSource source = new JavaSource("Order.java", """
@@ -253,5 +286,29 @@ class JavaParserTypeExtractorTest {
         List<JavaTypeDeclaration> types = JavaParserTypeExtractor.extract(source);
         assertEquals("jakarta.persistence.Entity", types.get(0).resolveType("Entity"));
         assertEquals("jakarta.persistence.Table", types.get(0).resolveType("Table"));
+    }
+
+    @Test
+    void extract_interface_constants_with_initial_value() {
+        // interface constants, with their initial value: used to resolve paths such as value = OwnersApi.PATH_OWNER
+        // @formatter:off
+        JavaSource source = new JavaSource("OwnersApi.java", """
+                package com.example;
+
+                public interface OwnersApi {
+                    String PATH_OWNERS = "/owners";
+                    String PATH_OWNER = PATH_OWNERS + "/{ownerId}";
+                    int[] SIZES = {1, 2};
+                }
+                """);
+        // @formatter:on
+
+        JavaTypeDeclaration iface = JavaParserTypeExtractor.extract(source).get(0);
+
+        assertEquals(3, iface.fields().size());
+        assertEquals("PATH_OWNERS", iface.fields().get(0).name());
+        assertEquals("\"/owners\"", iface.fields().get(0).initialValue());
+        assertEquals("PATH_OWNERS + \"/{ownerId}\"", iface.fields().get(1).initialValue());
+        assertEquals("{ 1, 2 }", iface.fields().get(2).initialValue());
     }
 }

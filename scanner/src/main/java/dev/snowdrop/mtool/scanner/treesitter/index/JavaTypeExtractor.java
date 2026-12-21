@@ -204,7 +204,8 @@ public final class JavaTypeExtractor {
         for (int i = 0; i < body.namedChildCount(); i++) {
             TreeSitterNode child = body.namedChild(i);
             switch (child.type()) {
-                case "field_declaration" -> fields.add(extractField(child, source));
+                // constant_declaration: a field of an interface
+                case "field_declaration", "constant_declaration" -> fields.add(extractField(child, source));
                 case "method_declaration" -> methods.add(extractMethod(child, source));
                 case "enum_body_declarations" -> extractFieldsAndMethods(child, source, fields, methods);
                 default -> {
@@ -220,6 +221,7 @@ public final class JavaTypeExtractor {
 
         String typeName = "";
         String fieldName = "";
+        String initialValue = null;
 
         for (int i = 0; i < fieldNode.namedChildCount(); i++) {
             TreeSitterNode child = fieldNode.namedChild(i);
@@ -232,6 +234,11 @@ public final class JavaTypeExtractor {
                     if (nameNode != null) {
                         fieldName = nameNode.text(source);
                     }
+                    // name [dimensions] = value: the value is the last named child
+                    TreeSitterNode last = child.namedChild(child.namedChildCount() - 1);
+                    initialValue = last != null && !"identifier".equals(last.type()) && !"dimensions".equals(last.type())
+                            ? last.text(source)
+                            : null;
                 }
                 default -> {
                 }
@@ -240,7 +247,8 @@ public final class JavaTypeExtractor {
 
         return new JavaField(fieldName, typeName,
                 Collections.unmodifiableSet(modifiers),
-                Collections.unmodifiableList(annotations));
+                Collections.unmodifiableList(annotations),
+                initialValue);
     }
 
     private static JavaMethod extractMethod(TreeSitterNode methodNode, String source) {
@@ -282,6 +290,8 @@ public final class JavaTypeExtractor {
 
             String paramType = "";
             String paramName = "";
+            List<AnnotationInfo> paramAnnotations = new ArrayList<>();
+            extractModifiersAndAnnotations(param, source, EnumSet.noneOf(JavaModifier.class), paramAnnotations);
             for (int j = 0; j < param.namedChildCount(); j++) {
                 TreeSitterNode child = param.namedChild(j);
                 switch (child.type()) {
@@ -293,7 +303,8 @@ public final class JavaTypeExtractor {
                     }
                 }
             }
-            parameters.add(new JavaParameter(paramName, paramType));
+            parameters.add(new JavaParameter(paramName, paramType,
+                    Collections.unmodifiableList(paramAnnotations)));
         }
     }
 
