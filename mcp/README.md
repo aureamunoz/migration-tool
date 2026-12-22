@@ -130,7 +130,7 @@ Analyze the source to discover the java classes, annotations, properties, etc fi
 
 | Parameter | Required | Default | Description |
 |---|---|---|---|
-| `query` | yes | | Queries to perform, separated by `;`. Each query has 3 parts: `<fileType> <symbol> <operation>`. Example: `java class all;java annotation all;pom dependency all;properties all`. A Java query can also filter by value, e.g. `find java.annotation is 'jakarta.persistence.Entity'` or `find java.import is 'org.springframework.kafka.*'`: see [Java queries with a value](../README.md#java-queries-with-a-value-tree-sitter). |
+| `query` | yes | | Queries to perform, separated by `;`. Each query has 3 parts: `<fileType> <symbol> <operation>`. Example: `java class all;java annotation all;pom dependency all;properties all`. Or the path of a [plan file](#plan-file) (`.yaml`, `.yml` or `.json`). A Java query of a plan can also filter by value, e.g. `find java.annotation is 'jakarta.persistence.Entity'` or `find java.import is 'org.springframework.kafka.*'`: see [Java queries with a value](../README.md#java-queries-with-a-value-tree-sitter). |
 | `project_path` | no | `.` | Project path |
 
 The tool access is restricted to the allowed directories (see [Filesystem access guardrail](#filesystem-access-guardrail)).
@@ -143,6 +143,86 @@ acp run \
   --mcp-server-config '{"type":"stdio","name":"mtools","command":"java","args":["-jar", "./mcp/target/mcp-2.0.2-SNAPSHOT-stdio.jar"]}' \
   -p "The Project path of the code to analyze using the MCP tool: quarkit_analyze is: ./applications/spring-boot-todo-app"
 ```
+
+#### Plan file
+
+A plan file lists the queries to run, written with the [query language](../README.md#query-language).
+Examples: [java-app-v2.yml](skills/analyze/plans/java-app-v2.yml) (inventory of a Java application) and [spring-quarkus-planning.yml](skills/analyze/plans/spring-quarkus-planning.yml) (facts of `migration-spec.yaml`).
+
+```yaml
+name: Plan to analyze java code source
+scanner: treesitter                                          # optional: preferred scanner of the plan
+precondition: find application.framework is 'spring-boot'    # optional: the queries run only when it matches
+queries:
+  - id: java-classes                                         # mandatory, kebab-case, unique in the plan
+    query: find all java.class                               # mandatory
+    description: Java classes of the application             # optional
+    scanner: treesitter                                      # optional: the query is invalid when this scanner does not support it
+```
+
+Each query of the report has the `id` of its plan query.
+The plan file must be under an allowed directory (see [Filesystem access guardrail](#filesystem-access-guardrail)).
+
+#### Values of `migration-spec.yaml` (`mapTo`)
+
+The `migrate-spring-to-quarkus` skill uses `migration-spec.yaml` as the contract between its modules.
+A plan query can compute the value of a field of this file from its matches, with `mapTo` ([#472](https://github.com/snowdrop/quarkit/issues/472)):
+
+```yaml
+queries:
+  - id: spring-boot-version
+    query: find application.framework.version is 'spring-boot'
+    scanner: application
+    mapTo:
+      - from: result.version
+        to: source_technology.spring_boot_version
+  - id: spring-kafka
+    query: find java.import is 'org.springframework.kafka.*'
+    mapTo:
+      - from: exists
+        to: detected_features.spring_kafka
+```
+
+`to` is the path of the field in `migration-spec.yaml`, in snake_case, e.g. `detected_features.spring_kafka`.
+Two queries cannot write the same field.
+
+`from` tells how the value is computed from the matches of the query:
+
+| `from` | Value | Example |
+|---|---|---|
+| `exists` | `true` when the query has at least one match, `false` otherwise | `spring_kafka: true` |
+| `count` | the number of matches | `3` |
+| `complexity` | `low` (fewer than 10 matches), `medium` (10 to 50) or `high` (more than 50) | `complexity: low` |
+| `result.<field>` | a field of the match, e.g. `result.version`, `result.name` or `result.location.file` | `spring_boot_version: 3.5.3` |
+
+With `result.<field>`, the query must return one value:
+- When several matches give the same value, this value is used.
+- When they give different values, the field has no value and the report has a warning.
+  The first value is never taken silently: filter the query instead, e.g. `is 'spring-boot'` (`find application.framework.version` also returns `spring`).
+- A field which the match does not have (e.g. a typo) gives no value and a warning.
+
+The fields of the match depend on the query.
+[Results of the queries](docs/query-results.md) lists, for each query, the scanner, the match and its fields.
+
+The query itself does not change: it selects the matches, `mapTo` computes the value.
+
+The JSON report then has two more fields:
+```json
+"outputs": {
+  "source_technology.build_tool": "Maven",
+  "source_technology.spring_boot_version": "3.5.3",
+  "detected_features.spring_kafka": false,
+  "metadata.complexity": "low"
+},
+"warnings": ["java-version: the match java-version has no field result.versoin"]
+```
+- `outputs` has the fields with a value, in the order of the plan.
+- `warnings` tells why a field has no value, with the id of the query.
+- A query in error gives no value: its error is in the report of the query.
+- When the precondition is not met, or no query has a `mapTo`, the report has no `outputs`.
+
+The plan [spring-quarkus-planning.yml](skills/analyze/plans/spring-quarkus-planning.yml) computes the facts used by the planning module of the skill: `source_technology`, `detected_features` (without `view_layer`) and `metadata.complexity`.
+Writing them to `migration-spec.yaml` comes next.
 
 ### Validate tool
 

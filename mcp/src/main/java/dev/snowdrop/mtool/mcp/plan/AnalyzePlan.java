@@ -35,7 +35,27 @@ public record AnalyzePlan(String name, String scanner, String precondition, List
      * @param description optional description, copied to the report
      * @param scanner scanner which must run the query, null to use the scanner of the plan. The query is invalid when
      *        this scanner does not support it: no other scanner is used
+     * @param mapTo the fields of migration-spec.yaml computed from the matches of the query, empty when there is none
      */
-    public record PlanQuery(String id, String query, String description, String scanner) {
+    public record PlanQuery(String id, String query, String description, String scanner, List<MapTo> mapTo) {
+
+        public PlanQuery {
+            mapTo = mapTo == null ? List.of() : List.copyOf(mapTo);
+        }
+
+        public PlanQuery(String id, String query, String description, String scanner) {
+            this(id, query, description, scanner, List.of());
+        }
+    }
+
+    /**
+     * A field of migration-spec.yaml computed from the matches of a query (F2 of #472).
+     *
+     * @param from how the value is computed from the matches: {@code exists} (at least one match), {@code count} (number
+     *        of matches), {@code complexity} ({@code low}, {@code medium} or {@code high} from the number of matches) or
+     *        the path of a field of the match, e.g. {@code result.version}
+     * @param to the path of the field in migration-spec.yaml, e.g. {@code source_technology.spring_boot_version}
+     */
+    public record MapTo(String from, String to) {
     }
 }

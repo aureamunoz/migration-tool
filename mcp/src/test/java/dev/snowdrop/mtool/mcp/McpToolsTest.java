@@ -19,6 +19,7 @@ import java.io.IOException;
 import java.nio.file.Files;
 import java.nio.file.Path;
 import java.util.concurrent.TimeUnit;
+import java.util.List;
 import java.util.Map;
 
 import static org.junit.jupiter.api.Assertions.*;
@@ -821,6 +822,167 @@ public class McpToolsTest {
         assertEquals(0, maven.getInteger("count"));
         assertEquals("the scanner 'maven' does not support the clause java.class (find all)", maven.getString("error"));
         assertEquals(1, report.getInteger("invalidQueries"));
+    }
+
+    @Test
+    public void testMapToOutputs(@TempDir Path tempDir, @TempDir Path planDir) throws IOException {
+        // F2 of #472: mapTo turns the matches of each query into a value of migration-spec.yaml.
+        // Gradle: the Maven effective model cannot be built in the MCP test (aether LinkageError).
+        Files.writeString(tempDir.resolve("build.gradle"), """
+                plugins {
+                    id 'java'
+                    id 'org.springframework.boot' version '3.5.3'
+                }
+                java {
+                    toolchain {
+                        languageVersion = JavaLanguageVersion.of(21)
+                    }
+                }
+                """);
+        Path src = Files.createDirectories(tempDir.resolve("src/main/java/com/example"));
+        Files.writeString(src.resolve("TaskController.java"), """
+                package com.example;
+
+                import org.springframework.web.bind.annotation.RestController;
+
+                @RestController
+                public class TaskController {
+                }
+                """);
+        Files.writeString(src.resolve("TaskService.java"), """
+                package com.example;
+
+                import org.springframework.stereotype.Service;
+
+                @Service
+                public class TaskService {
+                }
+                """);
+        Path plan = Files.writeString(planDir.resolve("plan.yml"), """
+                precondition: find application.framework is 'spring-boot'
+                queries:
+                  - id: build-tool
+                    query: find application.buildtool
+                    scanner: application
+                    mapTo:
+                      - {from: result.name, to: source_technology.build_tool}
+                  - id: spring-boot-version
+                    query: find application.framework.version is 'spring-boot'
+                    scanner: application
+                    mapTo:
+                      - {from: result.version, to: source_technology.spring_boot_version}
+                  - id: java-version
+                    query: find application.java.version
+                    scanner: application
+                    mapTo:
+                      - {from: result.version, to: source_technology.java_version}
+                      - {from: result.versoin, to: source_technology.java_version_typo}
+                  - id: spring-web
+                    query: find java.annotation is 'org.springframework.web.bind.annotation.RestController'
+                    mapTo:
+                      - {from: exists, to: detected_features.spring_web}
+                  - id: spring-kafka
+                    query: find java.import is 'org.springframework.kafka.*'
+                    mapTo:
+                      - {from: exists, to: detected_features.spring_kafka}
+                  - id: components
+                    query: find java.annotation is 'RestController' OR find java.annotation is 'Service'
+                    mapTo:
+                      - {from: complexity, to: metadata.complexity}
+                      - {from: count, to: metadata.components}
+                  - id: java-classes
+                    query: find all java.class
+                """);
+
+        JsonObject report = analyzeToJson(tempDir, plan);
+        JsonObject outputs = report.getJsonObject("outputs");
+        assertNotNull(outputs, report.toString());
+        assertEquals("Gradle", outputs.getString("source_technology.build_tool"), outputs.toString());
+        assertEquals("3.5.3", outputs.getString("source_technology.spring_boot_version"), outputs.toString());
+        assertEquals("21", outputs.getString("source_technology.java_version"), outputs.toString());
+        assertEquals(true, outputs.getBoolean("detected_features.spring_web"), outputs.toString());
+        // No match is an answer: false
+        assertEquals(false, outputs.getBoolean("detected_features.spring_kafka"), outputs.toString());
+        assertEquals("low", outputs.getString("metadata.complexity"), outputs.toString());
+        assertEquals(2, outputs.getInteger("metadata.components"), outputs.toString());
+        // No value: the field is not in the outputs, and the warning tells why
+        assertFalse(outputs.containsKey("source_technology.java_version_typo"), outputs.toString());
+        assertEquals(List.of("java-version: the match java-version has no field result.versoin"),
+                report.getJsonArray("warnings").getList(), report.toString());
+    }
+
+    @Test
+    public void testSpringQuarkusPlanningPlan(@TempDir Path tempDir) throws IOException {
+        // The plan shipped for the planning module of the migration skill (#472): every field of the MVP has a value.
+        // Gradle: the Maven effective model cannot be built in the MCP test (aether LinkageError).
+        Files.writeString(tempDir.resolve("build.gradle"), """
+                plugins {
+                    id 'java'
+                    id 'org.springframework.boot' version '3.5.3'
+                }
+                java {
+                    sourceCompatibility = '17'
+                }
+                """);
+        Path src = Files.createDirectories(tempDir.resolve("src/main/java/com/example"));
+        Files.writeString(src.resolve("TaskController.java"), """
+                package com.example;
+
+                import org.springframework.kafka.annotation.KafkaListener;
+                import org.springframework.web.bind.annotation.RestController;
+
+                @RestController
+                public class TaskController {
+
+                    @KafkaListener(topics = "tasks")
+                    void onTask(String task) {
+                    }
+                }
+                """);
+        Path plan = Path.of("skills/analyze/plans/spring-quarkus-planning.yml");
+        assertTrue(Files.exists(plan), plan.toAbsolutePath().toString());
+
+        JsonObject report = analyzeToJson(tempDir, plan.toAbsolutePath());
+        assertNull(report.getValue("warnings"), report.toString());
+        assertEquals(new JsonObject()
+                .put("source_technology.build_tool", "Gradle")
+                .put("source_technology.spring_boot_version", "3.5.3")
+                .put("source_technology.java_version", "17")
+                .put("detected_features.spring_web", true)
+                .put("detected_features.spring_data_jpa", false)
+                .put("detected_features.spring_security", false)
+                .put("detected_features.spring_kafka", true)
+                .put("detected_features.spring_rabbitmq", false)
+                .put("detected_features.spring_jms", false)
+                .put("detected_features.spring_scheduled", false)
+                .put("detected_features.spring_cache", false)
+                .put("metadata.complexity", "low"),
+                report.getJsonObject("outputs"));
+    }
+
+    @Test
+    public void testNoOutputsWhenThePreconditionIsNotMet(@TempDir Path tempDir, @TempDir Path planDir)
+            throws IOException {
+        Files.writeString(tempDir.resolve("build.gradle"), """
+                plugins {
+                    id 'java'
+                    id 'org.springframework.boot' version '3.5.3'
+                }
+                """);
+        Path plan = Files.writeString(planDir.resolve("plan.yml"), """
+                precondition: find application.framework is 'quarkus'
+                queries:
+                  - id: build-tool
+                    query: find application.buildtool
+                    scanner: application
+                    mapTo:
+                      - {from: result.name, to: source_technology.build_tool}
+                """);
+
+        JsonObject report = analyzeToJson(tempDir, plan);
+        assertEquals("PRECONDITION_FAILED", report.getString("status"));
+        assertNull(report.getValue("outputs"), report.toString());
+        assertNull(report.getValue("warnings"), report.toString());
     }
 
     @Test
