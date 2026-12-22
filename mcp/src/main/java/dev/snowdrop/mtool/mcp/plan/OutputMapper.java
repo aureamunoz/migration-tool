@@ -60,8 +60,8 @@ public final class OutputMapper {
      * <p>
      * With a path, all the matches must give the same value: when they give different values, there is no value and a
      * warning, because the first one must not be taken silently (the query must filter, e.g.
-     * {@code find application.framework.version is 'spring-boot'}). A match without the field (e.g. a null version)
-     * gives no value.
+     * {@code find application.framework.version is 'spring-boot'}). No match, or only matches without the field (e.g.
+     * a null version), gives no value and a warning too.
      */
     public static Output map(MapTo mapTo, List<Result> matches) {
         String from = mapTo.from();
@@ -105,7 +105,13 @@ public final class OutputMapper {
             return new Output(mapTo.to(), null, matches.size() + " matches with different values for " + path + ": "
                     + values + ". Filter the query to keep one match");
         }
-        return new Output(mapTo.to(), values.isEmpty() ? null : values.iterator().next(), null);
+        if (values.isEmpty()) {
+            // Not silent: an existing migration-spec.yaml keeps its old value for this field
+            return new Output(mapTo.to(), null, matches.isEmpty()
+                    ? "no match for " + path
+                    : matches.size() + " match(es) without a value for " + path);
+        }
+        return new Output(mapTo.to(), values.iterator().next(), null);
     }
 
     /**

@@ -4,9 +4,11 @@ import java.io.IOException;
 import java.nio.file.Files;
 import java.nio.file.Path;
 import java.util.List;
+import java.util.Optional;
 
 import dev.snowdrop.mtool.mcp.plan.AnalyzePlan.MapTo;
 import dev.snowdrop.mtool.mcp.plan.AnalyzePlan.PlanQuery;
+import dev.snowdrop.mtool.mcp.plan.PlanLoader.Source;
 import org.junit.jupiter.api.Test;
 import org.junit.jupiter.api.io.TempDir;
 
@@ -314,5 +316,89 @@ class PlanLoaderTest {
                     mapTo:
                       - {from: exists, target: detected_features.spring_kafka}
                 """).startsWith("Unrecognized field \"target\""));
+    }
+
+    @Test
+    void builtInPlan() throws IOException {
+        // F3 of #472: the plans of mcp/skills/analyze/plans are packaged in the JAR
+        assertEquals(new Source.BuiltIn("spring-quarkus-planning.yml"),
+                PlanLoader.locate("spring-quarkus-planning.yml", Optional.empty()));
+        assertEquals(new Source.BuiltIn("java-app-v2.yml"), PlanLoader.locate(" java-app-v2.yml ", Optional.empty()));
+
+        AnalyzePlan plan = PlanLoader.load(PlanLoader.locate("spring-quarkus-planning.yml", Optional.empty()));
+        assertEquals("find application.framework is 'spring-boot'", plan.precondition());
+        assertEquals(12, plan.queries().size());
+        assertEquals(new MapTo("complexity", "metadata.complexity"), plan.queries().get(11).mapTo().get(0));
+    }
+
+    @Test
+    void aFileOfThePlansDirOverridesTheBuiltInPlan(@TempDir Path plansDir) throws IOException {
+        // As application.properties: the plan of the JAR is the default, quarkit.plans-dir overrides it
+        Path file = Files.writeString(plansDir.resolve("spring-quarkus-planning.yml"), """
+                queries:
+                  - id: build-tool
+                    query: find application.buildtool
+                """);
+
+        Source source = PlanLoader.locate("spring-quarkus-planning.yml", Optional.of(plansDir));
+        assertEquals(new Source.PlansDir(file.toAbsolutePath().normalize()), source);
+        assertEquals(1, PlanLoader.load(source).queries().size());
+        // The other plans still come from the JAR
+        assertEquals(new Source.BuiltIn("java-app-v2.yml"), PlanLoader.locate("java-app-v2.yml", Optional.of(plansDir)));
+    }
+
+    @Test
+    void aPlanOfThePlansDirOnly(@TempDir Path plansDir) throws IOException {
+        Path file = Files.writeString(plansDir.resolve("my-plan.yml"), "queries: []\n");
+
+        assertEquals(new Source.PlansDir(file.toAbsolutePath().normalize()),
+                PlanLoader.locate("my-plan.yml", Optional.of(plansDir)));
+    }
+
+    @Test
+    void aPathIsAFile(@TempDir Path plansDir) throws IOException {
+        // A path is read from the filesystem, also when its file name is the one of a built-in plan
+        Files.writeString(plansDir.resolve("spring-quarkus-planning.yml"), "queries: []\n");
+
+        assertEquals(new Source.File(Path.of("plans/spring-quarkus-planning.yml").toAbsolutePath()),
+                PlanLoader.locate("plans/spring-quarkus-planning.yml", Optional.of(plansDir)));
+    }
+
+    @Test
+    void withoutPlansDirAFileOfTheWorkingDirectoryOverridesTheBuiltInPlan() throws IOException {
+        // As config/application.properties in Quarkus: the working directory is the default plans directory
+        Path file = Path.of("spring-quarkus-planning.yml").toAbsolutePath();
+        assertFalse(Files.exists(file), file + " must not exist before the test");
+        try {
+            Files.writeString(file, "queries: []\n");
+
+            // A plain file: the guardrail checks it against quarkit.allowed-dirs
+            assertEquals(new Source.File(file), PlanLoader.locate("spring-quarkus-planning.yml", Optional.empty()));
+        } finally {
+            Files.deleteIfExists(file);
+        }
+    }
+
+    @Test
+    void withPlansDirAFileOfTheWorkingDirectoryIsNotRead(@TempDir Path plansDir) throws IOException {
+        Path file = Path.of("plan-loader-test-working-dir.yml").toAbsolutePath();
+        try {
+            Files.writeString(file, "queries: []\n");
+
+            IllegalArgumentException e = assertThrows(IllegalArgumentException.class,
+                    () -> PlanLoader.locate("plan-loader-test-working-dir.yml", Optional.of(plansDir)));
+            assertEquals("Plan not found: 'plan-loader-test-working-dir.yml' is neither in "
+                    + plansDir.toAbsolutePath().normalize() + " nor a plan packaged with the server", e.getMessage());
+        } finally {
+            Files.deleteIfExists(file);
+        }
+    }
+
+    @Test
+    void aNameWhichIsNeitherInThePlansDirNorInTheJarIsRejected() {
+        IllegalArgumentException e = assertThrows(IllegalArgumentException.class,
+                () -> PlanLoader.locate("unknown.yml", Optional.empty()));
+        assertEquals("Plan not found: 'unknown.yml' is neither in " + Path.of("").toAbsolutePath()
+                + " nor a plan packaged with the server", e.getMessage());
     }
 }

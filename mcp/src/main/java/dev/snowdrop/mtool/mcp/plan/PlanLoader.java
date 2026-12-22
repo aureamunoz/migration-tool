@@ -1,14 +1,17 @@
 package dev.snowdrop.mtool.mcp.plan;
 
 import java.io.IOException;
+import java.net.URL;
 import java.nio.file.Files;
 import java.nio.file.Path;
+import java.nio.file.Paths;
 import java.util.Arrays;
 import java.util.HashMap;
 import java.util.HashSet;
 import java.util.List;
 import java.util.Locale;
 import java.util.Map;
+import java.util.Optional;
 import java.util.Set;
 import java.util.regex.Pattern;
 import java.util.stream.Collectors;
@@ -37,6 +40,11 @@ public final class PlanLoader {
     public static final String PRECONDITION_ID = "precondition";
 
     private static final List<String> EXTENSIONS = List.of(".yaml", ".yml", ".json");
+
+    /**
+     * Folder of the plans packaged in the JAR (copied from {@code mcp/skills/analyze/plans} by the build).
+     */
+    public static final String BUILT_IN_DIR = "plans/";
 
     private static final Pattern ID_PATTERN = Pattern.compile("[a-z0-9]+(-[a-z0-9]+)*");
 
@@ -67,6 +75,114 @@ public final class PlanLoader {
     }
 
     /**
+     * Where a plan is read from.
+     */
+    public sealed interface Source {
+
+        /**
+         * Name of the plan file, e.g. {@code spring-quarkus-planning.yml}: the name of the plan when the plan has none.
+         */
+        String fileName();
+
+        /**
+         * A file which the guardrail checks against {@code quarkit.allowed-dirs}: a path given by the user, or a plan
+         * of the working directory when {@code quarkit.plans-dir} is not configured.
+         */
+        record File(Path path) implements Source {
+
+            @Override
+            public String fileName() {
+                return path.getFileName().toString();
+            }
+        }
+
+        /**
+         * A file of the directory {@code quarkit.plans-dir}, configured by whoever starts the server: not checked by the
+         * guardrail, as {@code quarkit.allowed-dirs}.
+         */
+        record PlansDir(Path path) implements Source {
+
+            @Override
+            public String fileName() {
+                return path.getFileName().toString();
+            }
+        }
+
+        /**
+         * A plan packaged in the JAR, e.g. {@code spring-quarkus-planning.yml}.
+         */
+        record BuiltIn(String name) implements Source {
+
+            @Override
+            public String fileName() {
+                return name;
+            }
+        }
+    }
+
+    /**
+     * Where the plan {@code value} is read from, as for {@code application.properties} in Quarkus: the plan of the JAR
+     * is the default, and a file of the plans directory overrides it.
+     * <ol>
+     * <li>A path (it has a {@code /}): this file.</li>
+     * <li>A name, e.g. {@code spring-quarkus-planning.yml}: the file of this name in the plans directory when it
+     * exists, otherwise the plan of this name in the JAR. The plans directory is {@code plansDir}, or the working
+     * directory when it is not configured.</li>
+     * </ol>
+     *
+     * @param value the value of the argument {@code query}, a plan file ({@link #isPlanFile(String)})
+     * @param plansDir the directory {@code quarkit.plans-dir}, when configured
+     * @throws IllegalArgumentException when the value is a name, and neither the plans directory nor the JAR has this
+     *         plan
+     */
+    public static Source locate(String value, Optional<Path> plansDir) {
+        String name = value.trim();
+        if (!isName(name)) {
+            return new Source.File(Paths.get(name).toAbsolutePath().normalize());
+        }
+        Path dir = plansDir.orElse(Paths.get("")).toAbsolutePath().normalize();
+        Path file = dir.resolve(name);
+        if (Files.isRegularFile(file)) {
+            // Only a configured plans directory is trusted: the working directory is checked by the guardrail
+            return plansDir.isPresent() ? new Source.PlansDir(file) : new Source.File(file);
+        }
+        if (builtIn(name).isPresent()) {
+            return new Source.BuiltIn(name);
+        }
+        throw new IllegalArgumentException("Plan not found: '" + name + "' is neither in " + dir
+                + " nor a plan packaged with the server");
+    }
+
+    /**
+     * Reads and validates the plan, see {@link #locate(String, Optional)}.
+     */
+    public static AnalyzePlan load(Source source) throws IOException {
+        return switch (source) {
+            case Source.File file -> load(file.path());
+            case Source.PlansDir file -> load(file.path());
+            case Source.BuiltIn builtIn -> loadBuiltIn(builtIn.name());
+        };
+    }
+
+    private static boolean isName(String value) {
+        return !value.contains("/") && !value.contains("\\");
+    }
+
+    /**
+     * The built-in plan of this name: empty when the value is a path (it has a '/') or no such plan exists.
+     */
+    private static Optional<URL> builtIn(String name) {
+        if (!isName(name)) {
+            return Optional.empty();
+        }
+        ClassLoader loader = Thread.currentThread().getContextClassLoader();
+        if (loader == null) {
+            loader = PlanLoader.class.getClassLoader();
+        }
+        return Optional.ofNullable(loader.getResource(BUILT_IN_DIR + name));
+    }
+
+    /**
      * Reads and validates the plan file.
      *
      * @throws IllegalArgumentException when the file does not exist or the plan is not valid
@@ -76,16 +192,36 @@ public final class PlanLoader {
         if (!Files.isRegularFile(file)) {
             throw new IllegalArgumentException("Plan file not found: " + file);
         }
+        return load(file.toString(), () -> MAPPER.readTree(file.toFile()));
+    }
+
+    /**
+     * Reads and validates the plan packaged in the JAR.
+     *
+     * @throws IllegalArgumentException when no built-in plan has this name, or the plan is not valid
+     * @throws IOException when the plan cannot be read
+     */
+    static AnalyzePlan loadBuiltIn(String name) throws IOException {
+        URL url = builtIn(name.trim())
+                .orElseThrow(() -> new IllegalArgumentException("Built-in plan not found: " + name));
+        return load(name.trim() + " (packaged with the server)", () -> MAPPER.readTree(url));
+    }
+
+    private interface Reader {
+        JsonNode read() throws IOException;
+    }
+
+    private static AnalyzePlan load(String where, Reader reader) throws IOException {
         JsonNode root;
         AnalyzePlan plan;
         try {
-            root = MAPPER.readTree(file.toFile());
-            checkQueriesAreObjects(file, root);
+            root = reader.read();
+            checkQueriesAreObjects(where, root);
             plan = MAPPER.treeToValue(root, AnalyzePlan.class);
         } catch (JsonProcessingException e) {
-            throw new IllegalArgumentException("Invalid plan file " + file + ": " + e.getOriginalMessage());
+            throw new IllegalArgumentException("Invalid plan file " + where + ": " + e.getOriginalMessage());
         }
-        validate(file, plan);
+        validate(where, plan);
         return plan;
     }
 
@@ -93,7 +229,7 @@ public final class PlanLoader {
      * The queries must be objects with an {@code id} and a {@code query}: the plain strings of the former plans (e.g.
      * {@code - find all java.class}) get a clear message instead of a Jackson error.
      */
-    private static void checkQueriesAreObjects(Path file, JsonNode root) {
+    private static void checkQueriesAreObjects(String file, JsonNode root) {
         if (root == null || !root.isObject()) {
             throw new IllegalArgumentException("Invalid plan file " + file + ": expected 'name', 'scanner', 'precondition' "
                     + "and 'queries'");
@@ -109,7 +245,7 @@ public final class PlanLoader {
         }
     }
 
-    private static void validate(Path file, AnalyzePlan plan) {
+    private static void validate(String file, AnalyzePlan plan) {
         String prefix = "Invalid plan file " + file + ": ";
         checkScanner(prefix + "plan", plan.scanner());
         if (plan.precondition() != null) {

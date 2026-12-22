@@ -15,7 +15,8 @@ import jakarta.inject.Inject;
 
 /**
  * Generates the reports requested by the {@code report_type} argument of the analyze tool, next to the JSON analyze
- * report: {@code /a/quarkit-analyze.json} gives e.g. {@code /a/quarkit-analyze.md} or {@code /a/quarkit-analyze.yml}.
+ * report: {@code /a/quarkit-analyze.json} gives e.g. {@code /a/quarkit-analyze.md}, {@code /a/quarkit-analyze.yml} or
+ * {@code /a/migration-spec.yaml}.
  * The JSON report itself is always written by the tool: {@value #JSON} needs no generator.
  */
 @ApplicationScoped
@@ -44,14 +45,17 @@ public class ReportService {
     }
 
     /**
-     * Generates the report next to the JSON file {@code jsonPath} and returns its path.
+     * Generates the report at the {@link ReportGenerator#path(Path) path} of the generator (by default next to the JSON
+     * file {@code jsonPath}) and returns its path. The generator gets the content of the file when it already exists.
      */
     public Path write(ReportGenerator generator, JsonNode report, Path jsonPath) throws IOException {
-        Path reportPath = pathFor(jsonPath, generator.extension());
+        Path reportPath = generator.path(jsonPath);
+        String existing = Files.isRegularFile(reportPath) ? Files.readString(reportPath) : null;
+        String content = generator.generate(report, existing);
         if (reportPath.getParent() != null) {
             Files.createDirectories(reportPath.getParent());
         }
-        Files.writeString(reportPath, generator.generate(report));
+        Files.writeString(reportPath, content);
         return reportPath;
     }
 

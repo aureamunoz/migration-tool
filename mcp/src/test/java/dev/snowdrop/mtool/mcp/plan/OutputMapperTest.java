@@ -75,8 +75,15 @@ class OutputMapperTest {
     }
 
     @Test
-    void pathWithoutMatchHasNoValue() {
-        assertEquals(new Output(TO, null, null), map("result.version", List.of()));
+    void pathWithoutMatchHasNoValueAndAWarning() {
+        assertEquals(new Output(TO, null, "no match for result.version"), map("result.version", List.of()));
+    }
+
+    @Test
+    void pathWithoutValueInTheMatchesHasNoValueAndAWarning() {
+        // e.g. a Spring Boot version which cannot be resolved
+        assertEquals(new Output(TO, null, "1 match(es) without a value for result.version"),
+                map("result.version", List.of(framework("spring-boot", null))));
     }
 
     @Test

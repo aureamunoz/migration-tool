@@ -1,5 +1,6 @@
 package dev.snowdrop.mtool.mcp.service;
 
+import java.nio.file.Path;
 import java.util.List;
 import java.util.Objects;
 import java.util.TreeMap;
@@ -34,12 +35,12 @@ public class MarkdownReport implements ReportGenerator {
     }
 
     @Override
-    public String extension() {
-        return EXTENSION;
+    public Path path(Path jsonPath) {
+        return ReportService.pathFor(jsonPath, EXTENSION);
     }
 
     @Override
-    public String generate(JsonNode report) {
+    public String generate(JsonNode report, String existing) {
         return toMarkdown(report);
     }
 

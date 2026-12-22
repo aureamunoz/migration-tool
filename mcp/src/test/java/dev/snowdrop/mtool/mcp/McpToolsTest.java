@@ -660,7 +660,8 @@ public class McpToolsTest {
                         "report_type", "pdf"),
                         toolResponse -> {
                             assertTrue(toolResponse.isError(), toolResponse.toString());
-                            assertEquals("Invalid report_type 'pdf': use one of [json, markdown, md, yaml, yml]",
+                            assertEquals(
+                                    "Invalid report_type 'pdf': use one of [json, markdown, md, migration-spec, yaml, yml]",
                                     toolResponse.firstContent().asText().text());
                         })
                 .thenAssertResults();
@@ -980,9 +981,108 @@ public class McpToolsTest {
                 """);
 
         JsonObject report = analyzeToJson(tempDir, plan);
-        assertEquals("PRECONDITION_FAILED", report.getString("status"));
+        assertEquals("PRECONDITION_NOT_MET", report.getString("status"));
         assertNull(report.getValue("outputs"), report.toString());
         assertNull(report.getValue("warnings"), report.toString());
+    }
+
+    @Test
+    public void testMigrationSpecReport(@TempDir Path tempDir, @TempDir Path targetDir) throws IOException {
+        // F3 of #472: the outputs of the plan written to migration-spec.yaml, next to the JSON report.
+        // The skill may have written the file before: its fields are kept.
+        Files.writeString(tempDir.resolve("build.gradle"), """
+                plugins {
+                    id 'java'
+                    id 'org.springframework.boot' version '3.5.3'
+                }
+                java {
+                    sourceCompatibility = '17'
+                }
+                """);
+        Path src = Files.createDirectories(tempDir.resolve("src/main/java/com/example"));
+        Files.writeString(src.resolve("TaskListener.java"), """
+                package com.example;
+
+                import org.springframework.kafka.annotation.KafkaListener;
+
+                public class TaskListener {
+                }
+                """);
+        Path jsonFile = targetDir.resolve("quarkit-analyze.json");
+        Path specFile = targetDir.resolve("migration-spec.yaml");
+        Files.writeString(specFile, """
+                project:
+                  name: "demo-quarkus"
+                detected_features:
+                  spring_kafka: false
+                  view_layer: true
+                decisions:
+                  strategy: "full-quarkus"
+                """);
+
+        // The plan packaged in the JAR, by its name
+        McpAssured.newConnectedStreamableClient().when()
+                .toolsCall("quarkit_analyze", Map.of("project_path", tempDir.toString(), "query",
+                        "spring-quarkus-planning.yml", "output_path", jsonFile.toString(), "report_type",
+                        "migration-spec"),
+                        toolResponse -> {
+                            assertFalse(toolResponse.isError(), toolResponse.toString());
+                            String text = toolResponse.firstContent().asText().text();
+                            assertTrue(text.contains("\noutputPath: " + jsonFile + ", " + specFile + "\n"), text);
+                        })
+                .thenAssertResults();
+
+        JsonNode spec = new YAMLMapper().readTree(specFile.toFile());
+        assertEquals("Gradle", spec.at("/source_technology/build_tool").asText(), spec.toString());
+        assertEquals("3.5.3", spec.at("/source_technology/spring_boot_version").asText(), spec.toString());
+        assertEquals("17", spec.at("/source_technology/java_version").asText(), spec.toString());
+        assertTrue(spec.at("/detected_features/spring_kafka").asBoolean(), spec.toString());
+        assertFalse(spec.at("/detected_features/spring_web").asBoolean(), spec.toString());
+        assertEquals("low", spec.at("/metadata/complexity").asText(), spec.toString());
+        // The fields of the skill are kept
+        assertEquals("demo-quarkus", spec.at("/project/name").asText(), spec.toString());
+        assertTrue(spec.at("/detected_features/view_layer").asBoolean(), spec.toString());
+        assertEquals("full-quarkus", spec.at("/decisions/strategy").asText(), spec.toString());
+        // No other report
+        assertFalse(Files.exists(targetDir.resolve("quarkit-analyze.yaml")));
+    }
+
+    @Test
+    public void testNoMigrationSpecWhenThePreconditionIsNotMet(@TempDir Path tempDir, @TempDir Path targetDir)
+            throws IOException {
+        Files.writeString(tempDir.resolve("build.gradle"), """
+                plugins {
+                    id 'java'
+                    id 'io.quarkus'
+                }
+                """);
+        Path jsonFile = targetDir.resolve("quarkit-analyze.json");
+        Path specFile = targetDir.resolve("migration-spec.yaml");
+        String existing = """
+                decisions:
+                  strategy: "full-quarkus"
+                """;
+        Files.writeString(specFile, existing);
+        Path plan = Path.of("skills/analyze/plans/spring-quarkus-planning.yml").toAbsolutePath();
+
+        McpAssured.newConnectedStreamableClient().when()
+                .toolsCall("quarkit_analyze", Map.of("project_path", tempDir.toString(), "query", plan.toString(),
+                        "output_path", jsonFile.toString(), "report_type", "migration-spec"),
+                        toolResponse -> {
+                            assertTrue(toolResponse.isError(), toolResponse.toString());
+                            String text = toolResponse.firstContent().asText().text();
+                            assertTrue(text.startsWith("Nothing written to '" + specFile
+                                    + "': the application does not meet the precondition of the plan: "
+                                    + "find application.framework is 'spring-boot'. "),
+                                    text);
+                            assertTrue(text.endsWith("The JSON analyze report has been saved to the file: " + jsonFile),
+                                    text);
+                        })
+                .thenAssertResults();
+
+        // The JSON report tells why, the spec does not change
+        assertTrue(Files.isRegularFile(jsonFile));
+        assertEquals(existing, Files.readString(specFile));
     }
 
     @Test
@@ -1103,7 +1203,7 @@ public class McpToolsTest {
                             assertFalse(toolResponse.isError(), toolResponse.toString());
                             assertEquals(
                                     """
-                                            status: PRECONDITION_FAILED
+                                            status: PRECONDITION_NOT_MET
                                             plan: precondition
                                             precondition: find all java.class (not met)
                                             summary: Precondition not met in project '%s': find all java.class. The 1 query(ies) of the plan were not run
@@ -1118,7 +1218,7 @@ public class McpToolsTest {
                 .thenAssertResults();
 
         JsonObject report = new JsonObject(Files.readString(outputFile));
-        assertEquals("PRECONDITION_FAILED", report.getString("status"));
+        assertEquals("PRECONDITION_NOT_MET", report.getString("status"));
         assertFalse(report.getJsonObject("precondition").getBoolean("matched"));
         assertEquals(0, report.getJsonArray("queries").size());
     }
@@ -1145,7 +1245,7 @@ public class McpToolsTest {
         assertEquals(1, report.getJsonArray("queries").size());
 
         report = analyzeToJson(tempDir, notMet);
-        assertEquals("PRECONDITION_FAILED", report.getString("status"));
+        assertEquals("PRECONDITION_NOT_MET", report.getString("status"));
         // The matches of the clause which matched are kept, to show why
         assertEquals(1, report.getJsonObject("precondition").getInteger("count"), report.toString());
         assertEquals(0, report.getJsonArray("queries").size());
@@ -1185,7 +1285,7 @@ public class McpToolsTest {
                 queries:
                   - {id: build-tool, query: find application.buildtool}
                 """);
-        assertEquals("PRECONDITION_FAILED", analyzeToJson(tempDir, gradlePlan).getString("status"));
+        assertEquals("PRECONDITION_NOT_MET", analyzeToJson(tempDir, gradlePlan).getString("status"));
     }
 
     @Test
@@ -1242,7 +1342,7 @@ public class McpToolsTest {
                 queries:
                   - {id: frameworks, query: find application.framework}
                 """);
-        assertEquals("PRECONDITION_FAILED", analyzeToJson(tempDir, quarkusPlan).getString("status"));
+        assertEquals("PRECONDITION_NOT_MET", analyzeToJson(tempDir, quarkusPlan).getString("status"));
     }
 
     @Test
@@ -1343,7 +1443,7 @@ public class McpToolsTest {
                         queries:
                           - {id: java-classes, query: find all java.class}
                         """);
-        assertEquals("PRECONDITION_FAILED", analyzeToJson(tempDir, planFile).getString("status"));
+        assertEquals("PRECONDITION_NOT_MET", analyzeToJson(tempDir, planFile).getString("status"));
     }
 
     @Test

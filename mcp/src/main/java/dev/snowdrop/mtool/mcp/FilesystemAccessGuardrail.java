@@ -3,10 +3,12 @@ package dev.snowdrop.mtool.mcp;
 import java.nio.file.Path;
 import java.nio.file.Paths;
 import java.util.List;
+import java.util.Optional;
 
 import io.quarkiverse.mcp.server.ToolCallException;
 import io.quarkiverse.mcp.server.ToolInputGuardrail;
 import io.vertx.core.json.JsonObject;
+import dev.snowdrop.mtool.mcp.plan.PlanLoader;
 import jakarta.inject.Singleton;
 import org.eclipse.microprofile.config.inject.ConfigProperty;
 import org.jboss.logging.Logger;
@@ -21,6 +23,9 @@ public class FilesystemAccessGuardrail implements ToolInputGuardrail {
 
     @ConfigProperty(name = "quarkit.allowed-dirs", defaultValue = ".")
     List<String> allowedDirs;
+
+    @ConfigProperty(name = "quarkit.plans-dir")
+    Optional<Path> plansDir;
 
     @Override
     public void apply(ToolInputContext context) {
@@ -37,8 +42,20 @@ public class FilesystemAccessGuardrail implements ToolInputGuardrail {
         }
         // query: the analyze tool reads the plan file when the query is the path of a YAML or JSON file
         String query = args.getString("query");
-        if (AnalyzeTools.isPlanFile(query)) {
+        // A file is checked (a path, or a plan of the working directory): a plan of the JAR or of a configured
+        // quarkit.plans-dir (set by whoever starts the server, as quarkit.allowed-dirs) is not
+        // The value as given, so that a '..' is rejected (a name of the working directory resolves to the same file)
+        if (AnalyzeTools.isPlanFile(query) && locatePlan(query) instanceof PlanLoader.Source.File) {
             validatePath(query.trim(), "query", allowed);
+        }
+    }
+
+    /** The plan to read, or null when it does not exist: nothing is read, and the tool tells it. */
+    private PlanLoader.Source locatePlan(String query) {
+        try {
+            return PlanLoader.locate(query, plansDir);
+        } catch (IllegalArgumentException e) {
+            return null;
         }
     }
 

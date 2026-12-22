@@ -1,7 +1,9 @@
 package dev.snowdrop.mtool.mcp.service;
 
 import java.io.IOException;
+import java.nio.file.Path;
 import java.util.List;
+import java.util.Optional;
 
 import com.fasterxml.jackson.databind.JsonNode;
 
@@ -22,12 +24,24 @@ public interface ReportGenerator {
     List<String> types();
 
     /**
-     * Extension of the report file, with the dot, e.g. {@code .md}.
+     * Path of the report file, from the path of the JSON report {@code jsonPath}: e.g. next to it with another extension,
+     * see {@link ReportService#pathFor(Path, String)}.
      */
-    String extension();
+    Path path(Path jsonPath);
+
+    /**
+     * Why the report has nothing to write for this JSON analyze report, e.g. no value for {@code migration-spec.yaml}:
+     * the tool then tells it to the agent and writes no file. Empty by default: the report can always be generated.
+     */
+    default Optional<String> whyNoContent(JsonNode report) {
+        return Optional.empty();
+    }
 
     /**
      * Returns the content of the report built from the JSON analyze report.
+     *
+     * @param existing the content of the report file when it already exists, {@code null} otherwise: a report which
+     *        replaces the file ignores it
      */
-    String generate(JsonNode report) throws IOException;
+    String generate(JsonNode report, String existing) throws IOException;
 }

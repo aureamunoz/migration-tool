@@ -17,6 +17,7 @@ import java.util.stream.Collectors;
 
 import com.fasterxml.jackson.annotation.JsonInclude;
 import com.fasterxml.jackson.core.JsonProcessingException;
+import com.fasterxml.jackson.databind.JsonNode;
 import com.fasterxml.jackson.databind.ObjectMapper;
 import dev.snowdrop.mtool.mcp.plan.AnalyzePlan;
 import dev.snowdrop.mtool.mcp.plan.AnalyzePlan.MapTo;
@@ -25,6 +26,7 @@ import dev.snowdrop.mtool.mcp.plan.OutputMapper;
 import dev.snowdrop.mtool.mcp.plan.OutputMapper.Output;
 import dev.snowdrop.mtool.mcp.plan.PlanLoader;
 import dev.snowdrop.mtool.mcp.service.MarkdownReport;
+import dev.snowdrop.mtool.mcp.service.MigrationSpecReport;
 import dev.snowdrop.mtool.mcp.service.ReportGenerator;
 import dev.snowdrop.mtool.mcp.service.ReportService;
 import dev.snowdrop.mtool.mcp.service.YamlReport;
@@ -42,6 +44,7 @@ import io.quarkiverse.mcp.server.ToolArg;
 import io.quarkiverse.mcp.server.ToolGuardrails;
 import io.quarkiverse.mcp.server.ToolResponse;
 import jakarta.inject.Inject;
+import org.eclipse.microprofile.config.inject.ConfigProperty;
 import org.jboss.logging.Logger;
 
 /**
@@ -59,9 +62,10 @@ public class AnalyzeTools {
 
     static final String STATUS_FOUND = "FOUND";
     static final String STATUS_NO_MATCHES = "NO_MATCHES";
-    static final String STATUS_PRECONDITION_FAILED = "PRECONDITION_FAILED";
+    /** The precondition is evaluated and false, e.g. the application is not Spring Boot. Read by the report generators. */
+    public static final String STATUS_PRECONDITION_NOT_MET = "PRECONDITION_NOT_MET";
     /** The precondition cannot be evaluated: a clause is not supported by any scanner, or its scanner failed. */
-    static final String STATUS_PRECONDITION_ERROR = "PRECONDITION_ERROR";
+    public static final String STATUS_PRECONDITION_ERROR = "PRECONDITION_ERROR";
 
     /** Scanner used when neither the plan nor the query defines one. */
     static final String DEFAULT_SCANNER = ScannerType.TREESITTER.label();
@@ -130,7 +134,7 @@ public class AnalyzeTools {
             Outputs outputs) {
 
         /** The precondition was evaluated and is not met: the project does not match it. */
-        boolean preconditionFailed() {
+        boolean preconditionNotMet() {
             return precondition != null && !precondition.matched() && precondition.error() == null;
         }
 
@@ -148,7 +152,7 @@ public class AnalyzeTools {
                         .append(precondition.query())
                         .toString();
             }
-            if (preconditionFailed()) {
+            if (preconditionNotMet()) {
                 return summary.append("Precondition not met in project '").append(projectPath).append("': ")
                         .append(precondition.query()).append(". The ").append(queryCount)
                         .append(" query(ies) of the plan were not run")
@@ -169,7 +173,7 @@ public class AnalyzeTools {
 
         AnalyzeReport report(String outputPath) {
             String status = preconditionError() ? STATUS_PRECONDITION_ERROR
-                    : preconditionFailed() ? STATUS_PRECONDITION_FAILED
+                    : preconditionNotMet() ? STATUS_PRECONDITION_NOT_MET
                             : totalMatches > 0 ? STATUS_FOUND : STATUS_NO_MATCHES;
             return new AnalyzeReport(status, summary(), plan, projectPath, outputPath, totalMatches, errors,
                     matchesPerFileType, precondition, outputs == null ? null : outputs.values(),
@@ -202,6 +206,13 @@ public class AnalyzeTools {
             }
         }
 
+        /** A query in error gives no value: the warning tells it, its error is in its query report. */
+        void failed(ParsedQuery query) {
+            for (MapTo mapTo : query.mapTo()) {
+                warnings.add(query.id() + ": the query failed, no value for " + mapTo.to());
+            }
+        }
+
         /** The warnings, {@code null} when there is none: the report then has no warnings. */
         @Override
         public List<String> warnings() {
@@ -228,6 +239,14 @@ public class AnalyzeTools {
     ReportService reportService;
 
     /**
+     * Directory of the plans which override the plans packaged in the JAR, e.g. a {@code spring-quarkus-planning.yml}
+     * changed without rebuilding the server. Not set: the working directory, see
+     * {@link PlanLoader#locate(String, Optional)}.
+     */
+    @ConfigProperty(name = "quarkit.plans-dir")
+    Optional<Path> plansDir;
+
+    /**
      * Analyzes project source code: by default, the server saves the reports, otherwise it returns the JSON report.
      * <p>
      * Scans the target project using the provided queries, then:
@@ -248,7 +267,8 @@ public class AnalyzeTools {
      * @param outputPath path of the JSON analyze report (defaults to {@code <project_path>/quarkit-analyze.json})
      * @param reportType {@code "json"} (default) for the JSON report only, {@code "markdown"} / {@code "md"} or
      *        {@code "yaml"} / {@code "yml"} to also generate the Markdown report ({@code <name>.md}) or the YAML report
-     *        ({@code <name>.yml}): one type per call
+     *        ({@code <name>.yml}), {@code "migration-spec"} to write the {@code outputs} to {@code migration-spec.yaml}
+     *        next to the JSON report: one type per call
      * @param returnJson {@code true} to return the JSON report to the agent instead of saving the reports
      * @return a {@link ToolResponse} containing one text content: the fields of the analysis, or the JSON report when
      *         {@code returnJson} is {@code true}. No structured content
@@ -258,7 +278,7 @@ public class AnalyzeTools {
             + "Accepts multiple queries separated by semicolons, e.g. 'java class all;java annotation all', or the path of "
             + "a plan file (YAML or JSON) listing the queries, e.g. 'mcp/skills/analyze/plans/java-app-v2.yml': each query of the "
             + "report then has the 'id' of the plan query. When the precondition of the plan is not matched, the queries "
-            + "are not run and the status is " + STATUS_PRECONDITION_FAILED + ". When the precondition cannot be "
+            + "are not run and the status is " + STATUS_PRECONDITION_NOT_MET + ". When the precondition cannot be "
             + "evaluated (e.g. a clause that no scanner supports), the queries are not run and the status is "
             + STATUS_PRECONDITION_ERROR + ". "
             + "By default, the server saves the JSON analyze report, including all the matches, to the file 'output_path' and "
@@ -267,13 +287,18 @@ public class AnalyzeTools {
             + "report (<name>" + MarkdownReport.EXTENSION + ") or the YAML report (<name>" + YamlReport.EXTENSION
             + ") next to the file 'outputPath', e.g. quarkit-analyze.json -> quarkit-analyze"
             + MarkdownReport.EXTENSION + " or quarkit-analyze" + YamlReport.EXTENSION + ". "
+            + "With report_type 'migration-spec' and a plan whose queries have a 'mapTo' (e.g. "
+            + "'mcp/skills/analyze/plans/spring-quarkus-planning.yml'), the server writes the values of the 'outputs' to "
+            + MigrationSpecReport.FILE_NAME + " next to the file 'outputPath': when this file exists, only these fields "
+            + "change. "
             + "With return_json=true, the server saves no file: it returns only the JSON analyze report (with the matches) "
             + "as text, and the agent must write it to its 'outputPath'")
     public ToolResponse analyze(
             @ToolArg(name = "query", description = "Queries to perform, separated by ';'. Each query has 3 parts: <fileType> <symbol> <operation>. "
                     + "Example: 'java class all;java annotation all';pom dependency all; properties all. "
                     + "Or the path of a plan file (ending with .yaml, .yml or .json, relative to the working directory of the "
-                    + "server or absolute) with: 'name', optional 'scanner' (preferred scanner of the plan: "
+                    + "server or absolute), or the name of a plan packaged with the server ('spring-quarkus-planning.yml', "
+                    + "'java-app-v2.yml', overridden by a file of this name in the directory quarkit.plans-dir, or in the working directory of the server when quarkit.plans-dir is not set), with: 'name', optional 'scanner' (preferred scanner of the plan: "
                     + "treesitter, maven, openrewrite, file-search or application), optional 'precondition' and 'queries'. Each query "
                     + "has a mandatory 'id' (kebab-case, unique) and 'query' (written with the query language, e.g. "
                     + "'find all java.class' or \"pom.dependency is (gavs='org.springframework.boot:spring-boot-starter-parent:3.5.3')\"), "
@@ -287,7 +312,8 @@ public class AnalyzeTools {
                     + ReportService.JSON
                     + "' (the JSON file only), 'markdown' or 'md' (the JSON file and the Markdown report <name>"
                     + MarkdownReport.EXTENSION + "), 'yaml' or 'yml' (the JSON file and the YAML report <name>"
-                    + YamlReport.EXTENSION + "). Must be '" + ReportService.JSON
+                    + YamlReport.EXTENSION + "), 'migration-spec' (the JSON file and the values of the 'outputs' in "
+                    + MigrationSpecReport.FILE_NAME + " next to it). Must be '" + ReportService.JSON
                     + "' with return_json=true", defaultValue = ReportService.JSON) String reportType,
             @ToolArg(name = "return_json", description = "true to return the JSON analyze report to the agent, which must "
                     + "write it to 'outputPath': the server then saves no file. Default: false, the server saves the reports", defaultValue = "false") boolean returnJson) {
@@ -310,7 +336,7 @@ public class AnalyzeTools {
 
         QuerySet queries;
         try {
-            queries = parseQueries(userQueries);
+            queries = parseQueries(userQueries, plansDir);
         } catch (IOException | IllegalArgumentException e) {
             LOG.errorf("Failed to read the plan file %s: %s", userQueries, e.getMessage());
             return ToolResponse.error(e.getMessage());
@@ -333,15 +359,24 @@ public class AnalyzeTools {
         }
         LOG.infof("Analyze report saved to: %s", outputFile);
 
-        // The other report (Markdown or YAML) is saved next to the JSON file
+        // The other report (Markdown, YAML or migration-spec.yaml) is saved next to the JSON file
         List<String> outputFiles = new ArrayList<>(List.of(outputFile.toString()));
         if (generator.isPresent()) {
             ReportGenerator g = generator.get();
+            JsonNode reportJson = objectMapper.valueToTree(report);
+            Optional<String> noContent = g.whyNoContent(reportJson);
+            if (noContent.isPresent()) {
+                // Not a failure (e.g. the application is not Spring Boot): the agent must tell the user why
+                Path target = g.path(outputFile);
+                LOG.infof("Nothing written to %s: %s", target, noContent.get());
+                return ToolResponse.error("Nothing written to '" + target + "': " + noContent.get()
+                        + ". The JSON analyze report has been saved to the file: " + outputFile);
+            }
             Path reportFile;
             try {
-                reportFile = reportService.write(g, objectMapper.valueToTree(report), outputFile);
+                reportFile = reportService.write(g, reportJson, outputFile);
             } catch (IOException | RuntimeException e) {
-                Path target = ReportService.pathFor(outputFile, g.extension());
+                Path target = g.path(outputFile);
                 LOG.errorf(e, "Failed to write the %s report to: %s", g.name(), target);
                 // The JSON report is already saved: tell it, otherwise the user thinks that nothing was saved
                 return ToolResponse.error("Failed to write the " + g.name() + " report to '" + target + "': "
@@ -413,13 +448,13 @@ public class AnalyzeTools {
      * @throws IOException when the plan file cannot be read
      * @throws IllegalArgumentException when the plan file does not exist or is not valid, see {@link PlanLoader}
      */
-    static QuerySet parseQueries(String userQueries) throws IOException {
+    static QuerySet parseQueries(String userQueries, Optional<Path> plansDir) throws IOException {
         if (isPlanFile(userQueries)) {
-            Path planFile = Paths.get(userQueries.trim()).toAbsolutePath().normalize();
-            AnalyzePlan plan = PlanLoader.load(planFile);
-            LOG.infof("Plan '%s' read from %s: %d query(ies)", plan.name(), planFile, plan.queries().size());
+            PlanLoader.Source source = PlanLoader.locate(userQueries, plansDir);
+            AnalyzePlan plan = PlanLoader.load(source);
+            LOG.infof("Plan '%s' read from %s: %d query(ies)", plan.name(), source, plan.queries().size());
             List<ParsedQuery> queries = plan.queries().stream().map(AnalyzeTools::parsePlanQuery).toList();
-            String name = plan.name() == null || plan.name().isBlank() ? planFile.getFileName().toString() : plan.name();
+            String name = plan.name() == null || plan.name().isBlank() ? source.fileName() : plan.name();
             return new QuerySet(name, plan.scanner(),
                     plan.precondition() == null ? null : plan.precondition().trim(), queries);
         }
@@ -516,6 +551,9 @@ public class AnalyzeTools {
                 queryReports.add(new QueryReport(query.id(), query.text(), query.description(), null, 0, List.of(),
                         query.error()));
                 errors++;
+                if (outputs != null) {
+                    outputs.failed(query);
+                }
                 continue;
             }
             LOG.infof("Scan the project: %s using query: %s", projectPath, query.text());
@@ -525,6 +563,9 @@ public class AnalyzeTools {
                 queryReports.add(new QueryReport(query.id(), query.text(), query.description(), results.scanner(), 0,
                         List.of(), results.error()));
                 errors++;
+                if (outputs != null) {
+                    outputs.failed(query);
+                }
                 continue;
             }
             totalMatches += results.matches().size();
@@ -532,7 +573,6 @@ public class AnalyzeTools {
             queryReports.add(new QueryReport(query.id(), query.text(), query.description(), results.scanner(),
                     results.matches().size(), results.matches(), null));
             if (outputs != null) {
-                // A query in error gives no value: its error is in its query report
                 outputs.add(query, results.matches());
             }
         }

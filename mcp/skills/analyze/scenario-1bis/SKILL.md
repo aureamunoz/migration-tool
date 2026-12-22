@@ -54,7 +54,7 @@ jbang analyze-app@snowdrop/quarkit --project /path/to/app \
      ```
    - `NO_MATCHES`: Stop and tell the user that the analysis produced no results (the report files are saved anyway),
      and suggest checking that `--project` points to the root of the application.
-   - `PRECONDITION_FAILED`: the queries of the plan were not run (the report files are saved anyway). Stop and tell
+   - `PRECONDITION_NOT_MET`: the queries of the plan were not run (the report files are saved anyway). Stop and tell
      the user that the application does not meet the precondition of the plan, with the `summary` field.
    - `PRECONDITION_ERROR`: the precondition of the plan cannot be evaluated, so the queries were not run. This says
      nothing about the application: do not conclude that it does not meet the precondition. Stop and tell the user

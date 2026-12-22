@@ -161,6 +161,13 @@ public class FilesystemAccessGuardrailTest {
     }
 
     @Test
+    public void testUnknownPlanNameGivesTheErrorOfTheTool(@TempDir Path tempDir) {
+        // Neither in the working directory nor in the JAR: the guardrail reads nothing, the tool tells it
+        assertRejected("quarkit_analyze", Map.of("project_path", tempDir.toString(), "query", "unknown-plan.yml"),
+                "Plan not found: 'unknown-plan.yml'");
+    }
+
+    @Test
     public void testInlineQueriesAreNotCheckedAsAPath(@TempDir Path tempDir) {
         // Not a plan file: the queries are not a path, even with a '..' or a '/'
         assertAccepted("quarkit_analyze", Map.of("project_path", tempDir.toString(),

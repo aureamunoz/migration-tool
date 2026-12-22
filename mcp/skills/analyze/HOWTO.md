@@ -48,6 +48,7 @@ There are 3 scenarios, depending on who calls the tool and who writes the report
 | `json` (default) | `quarkit-analyze.json` |
 | `markdown` | `quarkit-analyze.json` and `quarkit-analyze.md` |
 | `yaml` | `quarkit-analyze.json` and `quarkit-analyze.yml` |
+| `migration-spec` | `quarkit-analyze.json` and `migration-spec.yaml` (needs a plan with `mapTo`, e.g. `spring-quarkus-planning.yml`) |
 
 The tool response lists these files in `outputPath`, e.g. `outputPath: /path/to/quarkit/applications/reports/quarkit-analyze.json, /path/to/quarkit/applications/reports/quarkit-analyze.md`.
 
@@ -63,7 +64,7 @@ text (`status`, `plan`, `precondition`, `summary`, `projectPath`, `outputPath`, 
 the plan.
 
 The plan runs its queries only when the application meets its precondition: Spring Boot AND at least one Java class
-(`find application.framework is 'spring-boot' AND find all java.class`). Otherwise, the status is `PRECONDITION_FAILED`: no query
+(`find application.framework is 'spring-boot' AND find all java.class`). Otherwise, the status is `PRECONDITION_NOT_MET`: no query
 is run, but the report is saved. When the precondition cannot be evaluated (e.g. a typo in a clause, so no scanner
 supports it), the status is `PRECONDITION_ERROR`: no query is run, and the `error` of the precondition gives the reason. Each query of the report has the `id` of the plan query and the scanner which ran it
 (e.g. `frameworks` is run by the `maven` scanner and finds `spring-boot:3.5.3`).
@@ -79,6 +80,20 @@ It computes the facts of `migration-spec.yaml` used by the planning module of th
 Each query has a `mapTo`: the JSON report then has `outputs`, the field of `migration-spec.yaml` and its value, e.g. `"detected_features.spring_web": true`.
 `warnings` tells why a field has no value.
 See [Values of migration-spec.yaml](../../README.md#values-of-migration-specyaml-mapto).
+
+This plan is packaged with the server: pass only its name, `plan: spring-quarkus-planning.yml`.
+With `report_type: migration-spec`, the MCP server also writes these values to `migration-spec.yaml`, next to the JSON report.
+When the file exists, only these fields change.
+See [Write migration-spec.yaml](../../README.md#write-migration-specyaml).
+
+```shell
+# TERMINAL 2
+acp run -a claude-acp \
+  --backup no \
+  --mcp-server quarkit-http \
+  -s ./mcp/skills/analyze/scenario-1/SKILL.md \
+  -p "Analyze the application with tools. Project_path is: /path/to/quarkit/applications/spring-boot-todo-app. output_path: /path/to/quarkit/applications/spring-boot-todo-app-quarkus/quarkit-analyze.json. plan: spring-quarkus-planning.yml. report_type: migration-spec"
+```
 
 **Note**: The report files are written by the MCP server process, so `output_path` must be a path that this process can write to, **within the allowed directories** (`QUARKIT_ALLOWED_DIRS`): the server rejects an `output_path` outside of them (`Access denied`), as it does for `project_path`. This applies to both scenarios, also with `return_json=true`.
 

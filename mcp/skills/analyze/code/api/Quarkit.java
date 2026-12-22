@@ -51,7 +51,7 @@ public final class Quarkit {
         }
 
         /**
-         * FOUND, NO_MATCHES, PRECONDITION_FAILED (the precondition is not met) or PRECONDITION_ERROR (it cannot be
+         * FOUND, NO_MATCHES, PRECONDITION_NOT_MET (the precondition is not met) or PRECONDITION_ERROR (it cannot be
          * evaluated).
          */
         public String status() {

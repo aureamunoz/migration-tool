@@ -130,8 +130,11 @@ Analyze the source to discover the java classes, annotations, properties, etc fi
 
 | Parameter | Required | Default | Description |
 |---|---|---|---|
-| `query` | yes | | Queries to perform, separated by `;`. Each query has 3 parts: `<fileType> <symbol> <operation>`. Example: `java class all;java annotation all;pom dependency all;properties all`. Or the path of a [plan file](#plan-file) (`.yaml`, `.yml` or `.json`). A Java query of a plan can also filter by value, e.g. `find java.annotation is 'jakarta.persistence.Entity'` or `find java.import is 'org.springframework.kafka.*'`: see [Java queries with a value](../README.md#java-queries-with-a-value-tree-sitter). |
+| `query` | yes | | Queries to perform, separated by `;`. Each query has 3 parts: `<fileType> <symbol> <operation>`. Example: `java class all;java annotation all;pom dependency all;properties all`. Or the path of a [plan file](#plan-file) (`.yaml`, `.yml` or `.json`), or the name of a plan packaged with the server, e.g. `spring-quarkus-planning.yml`. A Java query of a plan can also filter by value, e.g. `find java.annotation is 'jakarta.persistence.Entity'` or `find java.import is 'org.springframework.kafka.*'`: see [Java queries with a value](../README.md#java-queries-with-a-value-tree-sitter). |
 | `project_path` | no | `.` | Project path |
+| `output_path` | no | `<project_path>/quarkit-analyze.json` | Path of the JSON report, saved by the server |
+| `report_type` | no | `json` | Other report saved next to the JSON report: `markdown` (or `md`), `yaml` (or `yml`), or `migration-spec` (see [Write `migration-spec.yaml`](#write-migration-specyaml)). One type per call |
+| `return_json` | no | `false` | `true` to return the JSON report to the agent: the server then saves no file |
 
 The tool access is restricted to the allowed directories (see [Filesystem access guardrail](#filesystem-access-guardrail)).
 
@@ -162,6 +165,30 @@ queries:
 
 Each query of the report has the `id` of its plan query.
 The plan file must be under an allowed directory (see [Filesystem access guardrail](#filesystem-access-guardrail)).
+
+The plans of [skills/analyze/plans](skills/analyze/plans) are also packaged with the server.
+Give only their name, e.g. `query: spring-quarkus-planning.yml`: no path, and no allowed directory needed.
+
+As for `application.properties`, the plan of the JAR is the default and a file of the plans directory overrides it.
+The plans directory is the working directory of the server, or the directory of the property `quarkit.plans-dir` when it is set.
+Only one directory is used: when `quarkit.plans-dir` is set, the working directory is not read.
+To change a plan without building the server again, put your version in this directory:
+
+```shell
+java -Dquarkit.plans-dir=/path/to/my/plans -jar mcp-<version>-stdio.jar
+# or
+QUARKIT_PLANS_DIR=/path/to/my/plans jbang mcp@quarkit
+```
+
+For `query: spring-quarkus-planning.yml`, the server then reads:
+1. `/path/to/my/plans/spring-quarkus-planning.yml` (or `./spring-quarkus-planning.yml` without `quarkit.plans-dir`), when this file exists.
+2. Otherwise, the plan of the JAR.
+
+A name which is in neither place is an error.
+A path (with a `/`) is always read from the filesystem.
+
+A plan of the working directory, and a path, must be under an allowed directory.
+A directory set with `quarkit.plans-dir` does not need to be: it is set by whoever starts the server, as `quarkit.allowed-dirs`.
 
 #### Values of `migration-spec.yaml` (`mapTo`)
 
@@ -200,6 +227,7 @@ With `result.<field>`, the query must return one value:
 - When they give different values, the field has no value and the report has a warning.
   The first value is never taken silently: filter the query instead, e.g. `is 'spring-boot'` (`find application.framework.version` also returns `spring`).
 - A field which the match does not have (e.g. a typo) gives no value and a warning.
+- No match, or matches without this field (e.g. a version which cannot be resolved), gives no value and a warning.
 
 The fields of the match depend on the query.
 [Results of the queries](docs/query-results.md) lists, for each query, the scanner, the match and its fields.
@@ -218,11 +246,56 @@ The JSON report then has two more fields:
 ```
 - `outputs` has the fields with a value, in the order of the plan.
 - `warnings` tells why a field has no value, with the id of the query.
-- A query in error gives no value: its error is in the report of the query.
+- A query in error gives no value and a warning: its error is in the report of the query.
+- So every field of a `mapTo` without value has a warning.
 - When the precondition is not met, or no query has a `mapTo`, the report has no `outputs`.
 
 The plan [spring-quarkus-planning.yml](skills/analyze/plans/spring-quarkus-planning.yml) computes the facts used by the planning module of the skill: `source_technology`, `detected_features` (without `view_layer`) and `metadata.complexity`.
-Writing them to `migration-spec.yaml` comes next.
+
+#### Write `migration-spec.yaml`
+
+With `report_type: migration-spec`, the server writes the `outputs` to `migration-spec.yaml`, next to the JSON report ([#472](https://github.com/snowdrop/quarkit/issues/472)).
+For example, `output_path: <target>/quarkit-analyze.json` gives `<target>/migration-spec.yaml`.
+
+```json
+{
+  "query": "spring-quarkus-planning.yml",
+  "project_path": "./applications/spring-boot-todo-app",
+  "output_path": "./applications/spring-boot-todo-app-quarkus/quarkit-analyze.json",
+  "report_type": "migration-spec"
+}
+```
+
+The skill can write `migration-spec.yaml` before or after the tool:
+- When the file does not exist, the server creates it with the fields of the `outputs` only.
+- When the file exists, only the fields of the `outputs` change.
+  The other fields (`project`, `target_technology`, `decisions`, `metadata.generatedAt`...) are kept.
+- A field without value is not written: the existing value is kept, and `warnings` tells it.
+- The server writes the whole file again: the values of the other fields are kept, but their comments are lost.
+
+```yaml
+source_technology:
+  build_tool: Maven
+  spring_boot_version: 3.5.3
+  java_version: "21"
+detected_features:
+  spring_web: true
+  spring_data_jpa: true
+  spring_security: false
+  spring_kafka: false
+  spring_rabbitmq: false
+  spring_jms: false
+  spring_scheduled: false
+  spring_cache: false
+metadata:
+  complexity: low
+```
+
+When the report has no value, the tool returns an error (`Nothing written to '<path>': <reason>`) and `migration-spec.yaml` does not change.
+The error gives the reason: the precondition is not met, the precondition cannot be evaluated, no query has a `mapTo`, or no field has a value (with the `warnings`).
+The JSON report is saved anyway.
+
+Not written yet: `detected_features.view_layer` (needs a query on files).
 
 ### Validate tool
 

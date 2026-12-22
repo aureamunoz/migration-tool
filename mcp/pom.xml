@@ -67,6 +67,16 @@
     </dependencies>
 
     <build>
+        <resources>
+            <resource>
+                <directory>src/main/resources</directory>
+            </resource>
+            <!-- The plans of the analyze skill, packaged in the JAR: query 'spring-quarkus-planning.yml' (#472) -->
+            <resource>
+                <directory>skills/analyze/plans</directory>
+                <targetPath>plans</targetPath>
+            </resource>
+        </resources>
         <plugins>
             <plugin>
                 <groupId>${quarkus.platform.group-id}</groupId>
